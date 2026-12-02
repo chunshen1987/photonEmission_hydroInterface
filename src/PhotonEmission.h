@@ -39,7 +39,6 @@ class PhotonEmission {
     int turn_on_muB_;
     int calHGIdFlag;
 
-    double **lambda;  // Lorentz boost transverse only
     std::vector<double> Eq_localrest_Tb;
     std::vector<double> pi_photon_Tb;
     std::vector<double> bulkPi_Tb;

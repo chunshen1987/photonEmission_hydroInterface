@@ -39,20 +39,19 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
     turn_off_transverse_flow = paraRdr->getVal("turn_off_transverse_flow");
     turn_on_muB_ = static_cast<int>(paraRdr->getVal("turn_on_muB", 1));
 
-    set_hydroGridinfo();
-    print_hydroGridinfo();
-
-    // read the photon emission rate tables
-    InitializePhotonEmissionRateTables();
-
-    lambda = createA2DMatrix(4, 4, 0.);
-
     neta = paraRdr->getVal("neta");
     np = paraRdr->getVal("np");
     nphi = paraRdr->getVal("nphi");
     nrapidity = paraRdr->getVal("nrapidity");
     norder = paraRdr->getVal("norder");
     nMInv_ = paraRdr->getVal("nMInv");
+
+    set_hydroGridinfo();
+    print_hydroGridinfo();
+
+    // read the photon emission rate tables
+    InitializePhotonEmissionRateTables();
+
     dilepton_nRapidity_ = dilepton_QGPNLO->get_nRapidity();
 
     dNd2pTdphidy_eq = createA3DMatrix(np, nphi, nrapidity, 0.);
@@ -81,7 +80,6 @@ PhotonEmission::~PhotonEmission() {
     deleteA2DMatrix(vnpT_sin_eq, norder);
     deleteA2DMatrix(vnpT_cos, norder);
     deleteA2DMatrix(vnpT_sin, norder);
-    deleteA2DMatrix(lambda, 4);
 }
 
 void PhotonEmission::set_hydroGridinfo() {
@@ -111,8 +109,9 @@ void PhotonEmission::set_hydroGridinfo() {
         || T_sw_low > T_sw_high) {
         cout << "PhotonEmission: invalid switching temperatures T_sw_low = "
              << T_sw_low << " GeV, T_sw_high = " << T_sw_high << " GeV. "
-             << "Require " << T_sw_low_min << " <= T_sw_low <= T_sw_high <= "
-             << T_sw_high_max << " GeV." << endl;
+             << "Require " << T_sw_low_min
+             << " <= T_sw_low <= T_sw_high <= " << T_sw_high_max << " GeV."
+             << endl;
         exit(1);
     }
     T_cuthigh = paraRdr->getVal("T_cuthigh");
@@ -276,22 +275,57 @@ void PhotonEmission::calPhotonemission(
         MInv[j] = dilepton_QGPLO->getDileptonMinv(j);
     }
 
+    // eta integration grids for the boost-invariant medium. The emission at
+    // rapidity y from a cell at eta depends only on y - eta, so integrating
+    // eta over [-eta_f, eta_f] needs f(y - eta) + f(y + eta) for each node
+    // eta in [0, eta_f]. Only for y = 0 do the two terms coincide, and the
+    // cheaper 2 * f(y - eta) is exact.
+    auto build_eta_grid = [&](bool y_is_zero, std::vector<double> &eta,
+                              std::vector<double> &weight) {
+        for (int k = 0; k < neta; k++) {
+            if (y_is_zero) {
+                eta.push_back(eta_ptr[k]);
+                weight.push_back(2. * etaweight_ptr[k]);
+            } else {
+                eta.push_back(eta_ptr[k]);
+                weight.push_back(etaweight_ptr[k]);
+                eta.push_back(-eta_ptr[k]);
+                weight.push_back(etaweight_ptr[k]);
+            }
+        }
+    };
+    bool photon_y_is_zero = true;
+    for (int k = 0; k < nrapidity; k++) {
+        if (std::abs(y_q[k]) > 1e-12) photon_y_is_zero = false;
+    }
+    bool dilepton_y_is_zero = true;
+    for (int k = 0; k < dilepton_nRapidity_; k++) {
+        if (std::abs(dilepton_y[k]) > 1e-12) dilepton_y_is_zero = false;
+    }
+    std::vector<double> eta_photon, etaweight_photon;
+    std::vector<double> eta_dilepton, etaweight_dilepton;
+    build_eta_grid(photon_y_is_zero, eta_photon, etaweight_photon);
+    build_eta_grid(dilepton_y_is_zero, eta_dilepton, etaweight_dilepton);
+    const int neta_photon = static_cast<int>(eta_photon.size());
+    const int neta_dilepton = static_cast<int>(eta_dilepton.size());
+
     double e_local, p_local, temp_local, vx_local, vy_local;
     double vz_local = 0.;
     double bulkPi_local = 0.;
     double tau_local = 1.;
-    std::vector<double> volume(neta, 0);
+    std::vector<double> volume(neta_photon, 0);
+    std::vector<double> volume_dilepton(neta_dilepton, 0);
     double **pi_tensor_lab = createA2DMatrix(4, 4, 0.);
 
     fluidCell *fluidCellptr = new fluidCell;
 
-    const int Eqtb_length = neta * nrapidity * np * nphi;
+    const int Eqtb_length = neta_photon * nrapidity * np * nphi;
     Eq_localrest_Tb.resize(Eqtb_length, 0);
     pi_photon_Tb.resize(Eqtb_length, 0);
     bulkPi_Tb.resize(Eqtb_length, 0);
 
     const int dileptonEqtb_length =
-        neta * dilepton_nRapidity_ * np * nphi * nMInv_;
+        neta_dilepton * dilepton_nRapidity_ * np * nphi * nMInv_;
     dilepton_Eq_localrest_Tb.resize(dileptonEqtb_length, 0);
 
     // main loop begins ...
@@ -309,11 +343,14 @@ void PhotonEmission::calPhotonemission(
     for (int frameId = 0; frameId < nFrame; frameId++) {
         tau_local = gridTau0 + frameId * gridDtau;
 
-        // volume element: tau*dtau*dx*dy*deta,
-        // 2 for symmetry along longitudinal direction
-        for (int k = 0; k < neta; k++) {
-            volume[k] =
-                2 * tau_local * gridDx * gridDy * gridDtau * etaweight_ptr[k];
+        // volume element: tau*dtau*dx*dy*deta
+        // (the eta weights include the symmetry factor where applicable)
+        const double volume_base = tau_local * gridDx * gridDy * gridDtau;
+        for (int k = 0; k < neta_photon; k++) {
+            volume[k] = volume_base * etaweight_photon[k];
+        }
+        for (int k = 0; k < neta_dilepton; k++) {
+            volume_dilepton[k] = volume_base * etaweight_dilepton[k];
         }
 
         // loops over the transverse plane
@@ -350,8 +387,8 @@ void PhotonEmission::calPhotonemission(
                     vx_local = fluidCellptr->vx;
                     vy_local = fluidCellptr->vy;
                     vz_local = 0.0;  // boost-invariant medium
-                    // vz_local = fluidCellptr->vz;  // IP-Glasma 2D has a nonzero vz
-
+                    // vz_local = fluidCellptr->vz;  // IP-Glasma 2D has a
+                    // nonzero vz
                 }
 
                 for (int mu = 0; mu < 4; mu++) {
@@ -367,8 +404,8 @@ void PhotonEmission::calPhotonemission(
                 int idx_Tb = 0;
                 int idx_Tb_dilepton = 0;
                 double prefactor_pimunu = 1. / (2. * (e_local + p_local));
-                for (int jj = 0; jj < neta; jj++) {
-                    double eta_local = eta_ptr[jj];
+                for (int jj = 0; jj < neta_photon; jj++) {
+                    double eta_local = eta_photon[jj];
 
                     // photon momentum loops
                     for (int k = 0; k < nrapidity; k++) {
@@ -411,6 +448,10 @@ void PhotonEmission::calPhotonemission(
                             }
                         }
                     }
+                }
+
+                for (int jj = 0; jj < neta_dilepton; jj++) {
+                    double eta_local = eta_dilepton[jj];
 
                     // dilepton momentum loops
                     for (int im = 0; im < nMInv_; im++) {
@@ -454,10 +495,10 @@ void PhotonEmission::calPhotonemission(
                         temp_local, volume, QGP_fraction);
                     dilepton_QGPLO->calThermalDileptonemission(
                         dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume, QGP_fraction);
+                        volume_dilepton, QGP_fraction);
                     dilepton_QGPNLO->calThermalDileptonemission(
                         dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume, QGP_fraction);
+                        volume_dilepton, QGP_fraction);
                     if (differential_flag == 1 || differential_flag > 10) {
                         photon_QGP_2_to_2->calThermalPhotonemissiondTdtau(
                             Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
@@ -489,10 +530,10 @@ void PhotonEmission::calPhotonemission(
                         temp_local, volume, QGP_fraction);
                     dilepton_QGPLO->calThermalDileptonemission(
                         dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume, QGP_fraction);
+                        volume_dilepton, QGP_fraction);
                     dilepton_QGPNLO->calThermalDileptonemission(
                         dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume, QGP_fraction);
+                        volume_dilepton, QGP_fraction);
                     photon_HG_meson->calThermalPhotonemission(
                         Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
                         temp_local, volume, HG_fraction);
@@ -1195,6 +1236,10 @@ void PhotonEmission::calPhoton_total_Spvn() {
             double dy = photon_QGP_2_to_2->get_dy();
             double weight = phiweight * dy;
             for (int k = 0; k < nrapidity; k++) {
+                // integrate mid-rapidity only, as for individual channels
+                // (ThermalPhoton::calPhoton_SpvnpT)
+                if (std::abs(photon_QGP_2_to_2->getPhotonrapidity(k)) >= 0.5)
+                    continue;
                 dNd2pT_eq[i] += dNd2pTdphidy_eq[i][j][k] * weight;
                 dNd2pT[i] += dNd2pTdphidy[i][j][k] * weight;
                 for (int order = 0; order < norder; order++) {
@@ -1267,6 +1312,8 @@ void PhotonEmission::outputPhoton_total_SpvnpT(string filename) {
             double temp_tot = 0.0;
             double dy = photon_QGP_2_to_2->get_dy();
             for (int k = 0; k < nrapidity; k++) {
+                if (std::abs(photon_QGP_2_to_2->getPhotonrapidity(k)) >= 0.5)
+                    continue;
                 temp_eq += dNd2pTdphidy_eq[j][i][k] * dy;
                 temp_tot += dNd2pTdphidy[j][i][k] * dy;
             }

@@ -47,6 +47,10 @@ class Hydroinfo_MUSIC {
     std::vector<fluidCell_3D_ideal> lattice_3D_ideal;
     std::vector<int> idx_map_;
 
+    // map (itau, ieta, iy, ix) -> position in a sparse lattice vector
+    template <typename Cell>
+    void build_idx_map(const std::vector<Cell> &lattice);
+
   public:
     Hydroinfo_MUSIC();   // constructor
     ~Hydroinfo_MUSIC();  // destructor

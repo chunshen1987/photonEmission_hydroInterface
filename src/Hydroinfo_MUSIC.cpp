@@ -696,17 +696,7 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
         cout << endl;
         std::fclose(fin);
         itaumax = itau_max;
-        // create the index map
-        long long ncells = (itaumax + 1) * ixmax * ixmax * ietamax;
-        idx_map_.resize(ncells, 0);
-        for (int i = 0; i < static_cast<int>(lattice_3D_ideal.size()); i++) {
-            const auto cell_i = lattice_3D_ideal[i];
-            int cell_idx =
-                (((cell_i.itau * ietamax + cell_i.ieta) * ixmax + cell_i.iy)
-                     * ixmax
-                 + cell_i.ix);
-            idx_map_[cell_idx] = i;
-        }
+        build_idx_map(lattice_3D_ideal);
         hydroTauMax = hydroTau0 + hydroDtau * itaumax;
     } else if (whichHydro == 12) {
         // new MUSIC hydro format (no grid)
@@ -827,17 +817,10 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
         cout << endl;
         std::fclose(fin);
         itaumax = itau_max;
-        // create the index map
-        long long ncells = (itaumax + 1) * ixmax * ixmax * ietamax;
-        idx_map_.resize(ncells, 0);
-        for (unsigned int i = 0; i < lattice_new_.size(); i++) {
-            const auto cell_i = lattice_new_[i];
-            int cell_idx =
-                (((cell_i.itau * ietamax + cell_i.ieta) * ixmax + cell_i.iy)
-                     * ixmax
-                 + cell_i.ix);
-            idx_map_[cell_idx] = i;
-        }
+        // the dense index map is only needed for interpolation
+        // (getHydroValues); the 3D emission loop reads cells directly, so
+        // build it lazily there to save memory for large 3D grids
+        if (boost_invariant_) build_idx_map(lattice_new_);
         hydroTauMax = hydroTau0 + hydroDtau * itaumax;
     } else {
         cout << "Hydroinfo_MUSIC:: This option is obsolete! whichHydro = "
@@ -881,8 +864,30 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
     cout << "hydro_deta = " << hydroDeta << endl;
 }
 
+template <typename Cell>
+void Hydroinfo_MUSIC::build_idx_map(const std::vector<Cell> &lattice) {
+    // cells missing from the lattice map to index 0 (the zero cell)
+    const long long ncells =
+        static_cast<long long>(itaumax + 1) * ixmax * ixmax * ietamax;
+    idx_map_.assign(ncells, 0);
+    for (std::size_t i = 0; i < lattice.size(); i++) {
+        const auto &cell_i = lattice[i];
+        const long long cell_idx =
+            ((static_cast<long long>(cell_i.itau) * ietamax + cell_i.ieta)
+                 * ixmax
+             + cell_i.iy)
+                * ixmax
+            + cell_i.ix;
+        idx_map_[cell_idx] = static_cast<int>(i);
+    }
+}
+
 void Hydroinfo_MUSIC::getHydroValues(
     float x, float y, float z, float t, fluidCell *info) {
+    if (hydroWhichHydro == 12 && idx_map_.empty()) {
+        build_idx_map(lattice_new_);
+    }
+
     // For interpolation of evolution files in tau-eta coordinates. Only the
     // reading of MUSIC's evolution_xyeta.dat file is implemented here.
     // For simplicity, hydro_eta_max refers to MUSIC's eta_size, and similarly
@@ -979,7 +984,7 @@ void Hydroinfo_MUSIC::getHydroValues(
     }
 
     // The array of positions on the 4-dimensional rectangle:
-    int position[2][2][2][2];
+    long long position[2][2][2][2];
     for (int ipx = 0; ipx < 2; ipx++) {
         int px;
         if (ipx == 0 || ix == ixmax - 1) {
@@ -1009,7 +1014,13 @@ void Hydroinfo_MUSIC::getHydroValues(
                         ptau = itau + 1;
                     }
                     position[ipx][ipy][ipeta][iptau] =
-                        (px + ixmax * (py + ixmax * (peta + ietamax * ptau)));
+                        (px
+                         + ixmax
+                               * (py
+                                  + static_cast<long long>(ixmax)
+                                        * (peta
+                                           + static_cast<long long>(ietamax)
+                                                 * ptau)));
                 }
             }
         }

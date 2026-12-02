@@ -89,7 +89,7 @@ double DileptonQGPNLO::l2f(double x) {
 double DileptonQGPNLO::l3f(double x) {
     gsl_set_error_handler(&error_handler_nlo);
     gsl_sf_result result;
-    int status = -gsl_sf_fermi_dirac_2_e(-x, &result);
+    int status = gsl_sf_fermi_dirac_2_e(-x, &result);
     if (status != GSL_SUCCESS) {
         // printf("An error occurred: %f\n", result.val);
         // not printf, set result.val=0.0

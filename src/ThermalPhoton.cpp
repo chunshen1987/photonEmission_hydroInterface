@@ -31,7 +31,6 @@ ThermalPhoton::ThermalPhoton(
     paraRdr = paraRdr_in;
     emissionProcess_name = emissionProcess;
 
-    neta = paraRdr->getVal("neta");
     np = paraRdr->getVal("np");
     nphi = paraRdr->getVal("nphi");
     nrapidity = paraRdr->getVal("nrapidity");
@@ -336,7 +335,10 @@ void ThermalPhoton::setupEmissionrateFromParametrization(
         double T = Xmin + i * dX;
         analyticRates(T, EmissionrateTb_Yidxptr, eqRates);
         for (int j = 0; j < nY; j++) {
-            Emission_eqrateTb_ptr[i][j] = log(eqRates[j]);
+            // guard against zero/negative/NaN values from the
+            // parametrization outside its range of validity
+            const double rate = eqRates[j] > 0. ? eqRates[j] : 0.;
+            Emission_eqrateTb_ptr[i][j] = log(rate + 1e-30);
         }
     }
 }
@@ -465,21 +467,17 @@ void ThermalPhoton::getPhotonemissionRate(
     }
     NetBaryonCorrection(T, muB, Eq, eqrate_ptr);
 
-    if (bShearVisCorr_) {
-        if (bRateTable_) {
-            // interpolate viscous rate
-            interpolation2D_bilinear(
-                T, Eq, Emission_viscous_rateTb_ptr, visrate_ptr);
-        }
+    // viscous corrections: tabulated ratios if available, otherwise the
+    // channel's analytic form (zero unless overridden)
+    if (bRateTable_ && bShearVisCorr_) {
+        interpolation2D_bilinear(
+            T, Eq, Emission_viscous_rateTb_ptr, visrate_ptr);
     } else {
         analyticRatesShearVis(T, Eq, visrate_ptr);
     }
-    if (bBulkVisCorr_) {
-        if (bRateTable_) {
-            // interpolate bulk viscous rate
-            interpolation2D_bilinear(
-                T, Eq, Emission_bulkvis_rateTb_ptr, bulkvis_ptr);
-        }
+    if (bRateTable_ && bBulkVisCorr_) {
+        interpolation2D_bilinear(
+            T, Eq, Emission_bulkvis_rateTb_ptr, bulkvis_ptr);
     } else {
         analyticRatesBulkVis(T, Eq, bulkvis_ptr);
     }
@@ -575,7 +573,7 @@ void ThermalPhoton::calThermalPhotonemission(
                 temp_bulkvis_sum = 0.0;
                 temp_vis_deltaf_restricted_sum = 0.0;
                 temp_bulkvis_deltaf_restricted_sum = 0.0;
-                for (int i = 0; i < neta; i++) {
+                for (int i = 0; i < static_cast<int>(volume.size()); i++) {
                     double local_eq = em_eqrate[idx + i * n_pt_point];
                     double local_vis = em_visrate[idx + i * n_pt_point];
                     double local_bulk = em_bulkvis[idx + i * n_pt_point];
@@ -650,7 +648,7 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau(
                 temp_eq_sum = 0.0;
                 temp_vis_sum = 0.0;
                 temp_bulkvis_sum = 0.0;
-                for (int i = 0; i < neta; i++) {
+                for (int i = 0; i < static_cast<int>(volume.size()); i++) {
                     temp_eq_sum +=
                         em_eqrate[idx + i * n_pt_point] * volume[i] * fraction;
                     temp_vis_sum +=
@@ -759,7 +757,7 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
                 temp_eq_sum = 0.0;
                 temp_vis_sum = 0.0;
                 temp_bulkvis_sum = 0.0;
-                for (int i = 0; i < neta; i++) {
+                for (int i = 0; i < static_cast<int>(volume.size()); i++) {
                     temp_eq_sum +=
                         em_eqrate[idx + i * n_pt_point] * volume[i] * fraction;
                     temp_vis_sum +=
@@ -1569,10 +1567,10 @@ void ThermalPhoton::update_rates_with_polyakov_suppression() {
     if (bRateTable_) {
         for (int i = 0; i < EmissionrateTb_sizeX; i++) {
             double T_local = EmissionrateTb_Xmin + i * EmissionrateTb_dX;
-            double suppression_factor =
-                get_polyakov_suppression_factor(T_local);
+            const double log_suppression =
+                log(get_polyakov_suppression_factor(T_local) + 1e-30);
             for (int j = 0; j < EmissionrateTb_sizeY; j++) {
-                Emission_eqrateTb_ptr[i][j] += log(suppression_factor);
+                Emission_eqrateTb_ptr[i][j] += log_suppression;
             }
         }
     }
@@ -1587,5 +1585,6 @@ double ThermalPhoton::get_polyakov_suppression_factor(double T_in_GeV) {
     double Qratio =
         a * pow(T_in_MeV, 3) + b * T_in_MeV * T_in_MeV + c * T_in_MeV + d;
     double f_suppression = 10. / 3. * Qratio * Qratio - 4 * Qratio + 1;
-    return (f_suppression);
+    // the fit turns negative below T ~ 119 MeV, outside its validity
+    return (std::max(0., f_suppression));
 }

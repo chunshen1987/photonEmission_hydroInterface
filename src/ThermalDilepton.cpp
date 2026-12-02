@@ -36,13 +36,11 @@ ThermalDilepton::ThermalDilepton(
 
     dileptonType_ = paraRdr->getVal("dileptonType", 0);
     ml_ = MElectron;
-    ;
     if (dileptonType_ == 1) {
         ml_ = MMuon;
     }
     mlsq_ = ml_ * ml_;
 
-    neta = paraRdr->getVal("neta");
     np = paraRdr->getVal("np");
     nphi = paraRdr->getVal("nphi");
     nrapidity = 4;
@@ -59,8 +57,10 @@ ThermalDilepton::ThermalDilepton(
     // initial variables for photon spectra
     double p_i = paraRdr->getVal("photon_q_i");
     double p_f = paraRdr->getVal("photon_q_f");
-    double phi_i = 0.;
-    double phi_f = 2. * M_PI;
+    // use the same azimuthal grid as the photons: PhotonEmission fills the
+    // dilepton momenta from the photon phi grid
+    double phi_i = paraRdr->getVal("photon_phi_q_i");
+    double phi_f = paraRdr->getVal("photon_phi_q_f");
     double y_i = paraRdr->getVal("dilepton_y_i");
     double y_f = paraRdr->getVal("dilepton_y_f");
     dy = (y_f - y_i) / nrapidity;
@@ -249,7 +249,7 @@ void ThermalDilepton::calThermalDileptonemission(
                     temp_eq_sum = 0.0;
                     temp_eq_sumT = 0.0;
                     temp_eq_sumL = 0.0;
-                    for (int i = 0; i < neta; i++) {
+                    for (int i = 0; i < static_cast<int>(volume.size()); i++) {
                         // integrate over eta
                         double local_eq = em_eqrate[idx + i * n_pt_point];
                         temp_eq_sum += local_eq * volume[i] * fraction;
@@ -337,7 +337,6 @@ void ThermalDilepton::outputPhoton_SpvnpT(
     double **vnMInv_sin) {
     ostringstream filename_stream_SpMatrix;
     ostringstream filename_stream_Spvn;
-    ostringstream filename_stream_inte_Spvn;
 
     filename_stream_SpMatrix << path << emissionProcess_name << "_Spvn_"
                              << type_str << "_MInvpTdiff.dat";

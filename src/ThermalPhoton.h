@@ -16,7 +16,6 @@ class ThermalPhoton {
 
     int np, nphi, nrapidity;
     int norder;
-    int neta;
     std::string rate_path_;
 
     double dy;

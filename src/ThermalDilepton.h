@@ -16,7 +16,6 @@ class ThermalDilepton {
 
     int np, nphi, nrapidity, nMInv_;
     int norder_;
-    int neta;
     std::string rate_path_;
 
     int dileptonType_;
