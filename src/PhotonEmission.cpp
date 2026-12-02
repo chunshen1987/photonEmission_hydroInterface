@@ -97,8 +97,24 @@ void PhotonEmission::set_hydroGridinfo() {
     gridNy = 2 * fabs(gridY0) / gridDy + 1;
 
     T_dec = paraRdr->getVal("T_dec");
-    T_sw_high = paraRdr->getVal("T_sw_high");
     T_sw_low = paraRdr->getVal("T_sw_low");
+    // by default, switch sharply from QGP to HG rates at T_sw_low
+    T_sw_high = T_sw_low;
+    if (paraRdr->exist("T_sw_high")) {
+        T_sw_high = paraRdr->getVal("T_sw_high");
+    }
+    // the hadronic rates are only reliable below T_sw_high_max, and the QGP
+    // rates (incl. the Polyakov suppression) only above T_sw_low_min
+    const double T_sw_low_min = 0.140;   // GeV
+    const double T_sw_high_max = 0.180;  // GeV
+    if (T_sw_low < T_sw_low_min || T_sw_high > T_sw_high_max
+        || T_sw_low > T_sw_high) {
+        cout << "PhotonEmission: invalid switching temperatures T_sw_low = "
+             << T_sw_low << " GeV, T_sw_high = " << T_sw_high << " GeV. "
+             << "Require " << T_sw_low_min << " <= T_sw_low <= T_sw_high <= "
+             << T_sw_high_max << " GeV." << endl;
+        exit(1);
+    }
     T_cuthigh = paraRdr->getVal("T_cuthigh");
     T_cutlow = paraRdr->getVal("T_cutlow");
     calHGIdFlag = paraRdr->getVal("CalHGIdFlag");

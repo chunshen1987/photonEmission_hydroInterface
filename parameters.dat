@@ -42,8 +42,10 @@ norder = 10                   # calculate photon vn to norder
 turn_on_muB = 1               # flag to include muB dependence in photon rates
 
 T_dec = 0.105                 # freeze out temperature (GeV)
-T_sw_high = 0.180             # high end of the switching temperature
-T_sw_low = 0.1795             # low end of the switching temperature
+T_sw_low = 0.180              # QGP -> HG switching temperature (GeV, >= 0.140)
+#T_sw_high = 0.180            # optional: upper end of a linear QGP-HG
+                              # blending window (GeV, T_sw_low <= T_sw_high
+                              # <= 0.180); defaults to T_sw_low (sharp switch)
 T_cuthigh = 0.80              # maximum allowed emission T (GeV)
 T_cutlow = 0.10               # minimum allowed emission T (GeV)
 
