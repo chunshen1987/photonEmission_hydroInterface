@@ -41,6 +41,8 @@ ThermalPhoton::ThermalPhoton(
     bRateTable_ = false;
     bShearVisCorr_ = false;
     bBulkVisCorr_ = false;
+    bPolyakovSuppression_ = false;
+    bWarnedTOutOfRange_ = false;
 
     // initial variables for photon spectra
     double p_i = paraRdr->getVal("photon_q_i");
@@ -453,6 +455,13 @@ void ThermalPhoton::getPhotonemissionRate(
             eqrate_ptr[i] = exp(eqrate_ptr[i]);
     } else {
         analyticRates(T, Eq, eqrate_ptr);
+        if (bPolyakovSuppression_) {
+            // rate tables have the suppression folded in already
+            const double suppression_factor =
+                get_polyakov_suppression_factor(T);
+            for (unsigned int i = 0; i < eqrate_ptr.size(); i++)
+                eqrate_ptr[i] *= suppression_factor;
+        }
     }
     NetBaryonCorrection(T, muB, Eq, eqrate_ptr);
 
@@ -1483,7 +1492,7 @@ void ThermalPhoton::interpolation2D_bilinear(
     double varY_min = EmissionrateTb_Ymin;
     double dX = EmissionrateTb_dX;
     double dY = EmissionrateTb_dY;
-    // int tb_sizeX = EmissionrateTb_sizeX;
+    int tb_sizeX = EmissionrateTb_sizeX;
     int tb_sizeY = EmissionrateTb_sizeY;
 
     double dXdYinverse = 1 / (dX * dY);
@@ -1497,7 +1506,21 @@ void ThermalPhoton::interpolation2D_bilinear(
     int idx_X;
     double ddx;
     double dXhigh;
-    idx_X = static_cast<int>((varX - varX_min) / dX);
+    idx_X = static_cast<int>(std::floor((varX - varX_min) / dX));
+    if (idx_X < 0 || idx_X > tb_sizeX - 2) {
+        // outside the table in T: keep the index in range and linearly
+        // extrapolate from the edge interval
+        if (!bWarnedTOutOfRange_) {
+            cout << "[ThermalPhoton::interpolation2D_bilinear] Warning: "
+                 << emissionProcess_name << ": T = " << varX
+                 << " GeV is outside the rate table range [" << varX_min << ", "
+                 << varX_min + (tb_sizeX - 1) * dX
+                 << "] GeV; extrapolating. (Further warnings suppressed.)"
+                 << endl;
+            bWarnedTOutOfRange_ = true;
+        }
+        idx_X = std::max(0, std::min(idx_X, tb_sizeX - 2));
+    }
     ddx = (varX - (varX_min + idx_X * dX));
     dXhigh = (dX - ddx) * dXdYinverse;
     ddx = ddx * dXdYinverse;
@@ -1540,6 +1563,9 @@ void ThermalPhoton::interpolation2D_bilinear(
 }
 
 void ThermalPhoton::update_rates_with_polyakov_suppression() {
+    // for analytic rates, the suppression is applied when the rates are
+    // evaluated (see getPhotonemissionRate)
+    bPolyakovSuppression_ = true;
     if (bRateTable_) {
         for (int i = 0; i < EmissionrateTb_sizeX; i++) {
             double T_local = EmissionrateTb_Xmin + i * EmissionrateTb_dX;

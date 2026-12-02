@@ -106,7 +106,8 @@ void DileptonQGPLO::analyticRates(
                        * pow(alphaEM, 2.);
 
     double rhoT_app, rhoL_app;
-    rho_LO(E / T, k / T, muB / T, rhoT_app, rhoL_app);
+    // rho_LO takes the quark chemical potential mu_q/T = muB/(3T)
+    rho_LO(E / T, k / T, muB / T / 3., rhoT_app, rhoL_app);
 
     double prefac =
         prefactor * nB(E / T) * pow(T, 2.) / (3. * pow(M_PI, 3.) * M2);

@@ -24,6 +24,8 @@ class ThermalPhoton {
     bool bRateTable_;
     bool bShearVisCorr_;
     bool bBulkVisCorr_;
+    bool bPolyakovSuppression_;
+    bool bWarnedTOutOfRange_;
 
     // photon emission rate
     std::unique_ptr<Table2D> Photonemission_eqrateTable_ptr;

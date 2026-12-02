@@ -273,7 +273,11 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
     double koverT = input[1];
     double MoverT = input[2];
     double alphaS = input[3];
-    double muoverT = input[4];
+    // the rate table is tabulated in muB/T, while the analytic formulas
+    // (rho_LO, rho_OPE, rhoV_AMY) take the quark chemical potential
+    // mu_q/T = muB/(3T)
+    double muBoverT = input[4];
+    double muoverT = muBoverT / 3.;
 
     double al_min = alphaS_list[0];
     double M_min = MoverT_list[0];
@@ -284,7 +288,7 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
         double LO_rT, LO_rL;
         rho_LO(EoverT, koverT, muoverT, LO_rT, LO_rL);
         double min_rT, min_rL;
-        interp(al_min, muoverT, MoverT, koverT, min_rT, min_rL);
+        interp(al_min, muBoverT, MoverT, koverT, min_rT, min_rL);
 
         double weight = alphaS / al_min;
         rT = weight * min_rT + (1. - weight) * LO_rT;
@@ -301,7 +305,7 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
     } else if (MoverT < M_min - 1e-5) {
         // use AMY approx. formula if M < M_min
         double min_rT, min_rL;
-        interp(alphaS, muoverT, M_min, koverT, min_rT, min_rL);
+        interp(alphaS, muBoverT, M_min, koverT, min_rT, min_rL);
 
         double weight = MoverT / M_min;
         rT = weight * min_rT
@@ -310,7 +314,7 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
         return 1;
     }
 
-    interp(alphaS, muoverT, MoverT, koverT, rT, rL);
+    interp(alphaS, muBoverT, MoverT, koverT, rT, rL);
     return 0;
 }
 
@@ -345,7 +349,7 @@ void DileptonQGPNLO::getRateFromTable(
     double prefactor = mllFactor(mlsq / M2) * prefac1_;
 
     // m_l, T, muB, o and k must all be given in units of GeV!
-    double in[5] = {E / T, k / T, MInv / T, alpha_s, muB / T / 3.};
+    double in[5] = {E / T, k / T, MInv / T, alpha_s, muB / T};
     double rhoT_app, rhoL_app;
     approx_rho(in, rhoT_app, rhoL_app);
 
