@@ -471,6 +471,12 @@ void PhotonEmission::calPhotonemission(
                     photon_QGP_collinear->calThermalPhotonemission(
                         Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
                         temp_local, volume, QGP_fraction);
+                    dilepton_QGPLO->calThermalDileptonemission(
+                        dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
+                        volume, QGP_fraction);
+                    dilepton_QGPNLO->calThermalDileptonemission(
+                        dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
+                        volume, QGP_fraction);
                     photon_HG_meson->calThermalPhotonemission(
                         Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
                         temp_local, volume, HG_fraction);
@@ -719,6 +725,11 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
                  << tau_now << " fm/c..." << endl;
         }
 
+        // only include cells within the emission time window
+        if (tau_local < gridTau0 - 1e-6 || tau_local > gridTauf + 1e-6) {
+            continue;
+        }
+
         // volume element: tau*dtau*dx*dy*deta,
         double volume = tau_local * volume_base;
 
@@ -889,6 +900,12 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
             photon_QGP_collinear->calThermalPhotonemission_3d(
                 Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
                 volume, QGP_fraction);
+            dilepton_QGPLO->calThermalDileptonemission_3d(
+                dilepton_Eq_localrest_Tb, temp_local, muB_local, volume,
+                QGP_fraction);
+            dilepton_QGPNLO->calThermalDileptonemission_3d(
+                dilepton_Eq_localrest_Tb, temp_local, muB_local, volume,
+                QGP_fraction);
             photon_HG_meson->calThermalPhotonemission_3d(
                 Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
                 volume, HG_fraction);

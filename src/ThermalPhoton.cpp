@@ -5,6 +5,7 @@
 
 #include "ThermalPhoton.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -605,6 +606,13 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau(
     vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi,
     int Tb_length, double T, double tau, vector<double> &volume,
     double fraction) {
+    // skip cells outside the (T, tau) binning range
+    const double tol = 1e-8;
+    if (T < Tcut_low - tol || T > Tcut_high + tol || tau < Taucut_low - tol
+        || tau > Taucut_high + tol) {
+        return;
+    }
+
     // photon emission equilibrium rate at local rest cell
     vector<double> em_eqrate(Tb_length, 0);
     // photon emission viscous correction at local rest cell
@@ -621,7 +629,9 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau(
     double dT = (Tcut_high - Tcut_low) / (nTcut - 1);
     double dtau = (Taucut_high - Taucut_low) / (nTaucut - 1);
     int idx_T = (int)((T - Tcut_low) / dT + eps);
+    idx_T = std::max(0, std::min(idx_T, nTcut - 1));
     int idx_tau = (int)((tau - Taucut_low) / dtau + eps);
+    idx_tau = std::max(0, std::min(idx_tau, nTaucut - 1));
 
     double temp_eq_sum, temp_vis_sum, temp_bulkvis_sum;
     int idx = 0;
@@ -655,6 +665,13 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau(
 void ThermalPhoton::calThermalPhotonemissiondTdtau_3d(
     vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi, double T,
     double muB, double tau, double volume, double fraction) {
+    // skip cells outside the (T, tau) binning range
+    const double tol = 1e-8;
+    if (T < Tcut_low - tol || T > Tcut_high + tol || tau < Taucut_low - tol
+        || tau > Taucut_high + tol) {
+        return;
+    }
+
     const int Tb_length = Eq.size();
     const double volfrac = volume * fraction;
     // photon emission equilibrium rate at local rest cell
@@ -671,7 +688,9 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau_3d(
     double dT = (Tcut_high - Tcut_low) / (nTcut - 1);
     double dtau = (Taucut_high - Taucut_low) / (nTaucut - 1);
     int idx_T = (int)((T - Tcut_low) / dT + eps);
+    idx_T = std::max(0, std::min(idx_T, nTcut - 1));
     int idx_tau = (int)((tau - Taucut_low) / dtau + eps);
+    idx_tau = std::max(0, std::min(idx_tau, nTaucut - 1));
 
     int idx = 0;
     for (int k = 0; k < nrapidity; k++) {
@@ -697,6 +716,13 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
     vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi,
     int Tb_length, double T, double x_local, double tau, vector<double> &volume,
     double fraction) {
+    // skip cells outside the (x_perp, tau) binning range
+    const double tol = 1e-8;
+    if (x_local < xperp_low - tol || x_local > xperp_high + tol
+        || tau < tau_cut_low - tol || tau > tau_cut_high + tol) {
+        return;
+    }
+
     // photon emission equilibrium rate at local rest cell
     vector<double> em_eqrate(Tb_length, 0);
     // photon emission viscous correction at local rest cell
@@ -712,7 +738,9 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
     double dxperp = (xperp_high - xperp_low) / (n_xperp_cut - 1);
     double dtau = (tau_cut_high - tau_cut_low) / (n_tau_cut_xtau - 1);
     int idx_xperp = (int)((x_local - xperp_low) / dxperp + eps);
+    idx_xperp = std::max(0, std::min(idx_xperp, n_xperp_cut - 1));
     int idx_tau = (int)((tau - tau_cut_low) / dtau + eps);
+    idx_tau = std::max(0, std::min(idx_tau, n_tau_cut_xtau - 1));
 
     double temp_eq_sum, temp_vis_sum, temp_bulkvis_sum;
     int idx = 0;
@@ -747,6 +775,13 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
 void ThermalPhoton::calThermalPhotonemissiondxperpdtau_3d(
     vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi, double T,
     double muB, double x_local, double tau, double volume, double fraction) {
+    // skip cells outside the (x_perp, tau) binning range
+    const double tol = 1e-8;
+    if (x_local < xperp_low - tol || x_local > xperp_high + tol
+        || tau < tau_cut_low - tol || tau > tau_cut_high + tol) {
+        return;
+    }
+
     const int Tb_length = Eq.size();
     const double volfrac = volume * fraction;
     // photon emission equilibrium rate at local rest cell
@@ -762,7 +797,9 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau_3d(
     double dxperp = (xperp_high - xperp_low) / (n_xperp_cut - 1);
     double dtau = (tau_cut_high - tau_cut_low) / (n_tau_cut_xtau - 1);
     int idx_xperp = (int)((x_local - xperp_low) / dxperp + eps);
+    idx_xperp = std::max(0, std::min(idx_xperp, n_xperp_cut - 1));
     int idx_tau = (int)((tau - tau_cut_low) / dtau + eps);
+    idx_tau = std::max(0, std::min(idx_tau, n_tau_cut_xtau - 1));
 
     int idx = 0;
     for (int k = 0; k < nrapidity; k++) {
