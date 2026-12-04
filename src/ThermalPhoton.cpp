@@ -71,6 +71,24 @@ ThermalPhoton::ThermalPhoton(
         theta[i] = acos(tanh(y[i]));  // rapidity's corresponding polar angle
     }
 
+    midrapidity_weights.resize(nrapidity, 0.);
+    if (!midrapidity_weights.empty() && (nrapidity == 1 || dy == 0.)) {
+        // A single rapidity represents a point spectrum per unit rapidity.
+        midrapidity_weights[0] = std::abs(y_i) <= 0.5 ? 1. : 0.;
+    } else {
+        // Integrate the linear interpolant over the part of each grid
+        // interval inside the midrapidity window.
+        for (int i = 0; i + 1 < nrapidity; i++) {
+            const double left = std::max(-0.5, std::min(y[i], y[i + 1]));
+            const double right = std::min(0.5, std::max(y[i], y[i + 1]));
+            if (right <= left) continue;
+            const double width = right - left;
+            const double fraction = (0.5 * (left + right) - y[i]) / dy;
+            midrapidity_weights[i] += width * (1. - fraction);
+            midrapidity_weights[i + 1] += width * fraction;
+        }
+    }
+
     dNd2pTdphidy_eq = createA3DMatrix(np, nphi, nrapidity, 0.);
     dNd2pTdphidy_vis = createA3DMatrix(np, nphi, nrapidity, 0.);
     dNd2pTdphidy_vis_deltaf_restricted =
@@ -125,7 +143,7 @@ ThermalPhoton::ThermalPhoton(
 
     int diff_flag = paraRdr->getVal("differential_flag");
 
-    if (diff_flag == 1 or diff_flag > 10) {
+    if (diff_flag == 1 or diff_flag >= 10) {
         nTcut = paraRdr->getVal("nTcut");
         nTaucut = paraRdr->getVal("nTaucut");
 
@@ -158,7 +176,7 @@ ThermalPhoton::ThermalPhoton(
         vndTdtau_sin_tot = createA3DMatrix(nTcut, nTaucut, norder, 0.);
     }
 
-    if (diff_flag == 2 or diff_flag > 10) {
+    if (diff_flag == 2 or diff_flag >= 10) {
         n_xperp_cut = paraRdr->getVal("n_xperp_cut");
         n_tau_cut_xtau = paraRdr->getVal("nTaucut");
 
@@ -252,7 +270,7 @@ ThermalPhoton::~ThermalPhoton() {
     deleteA3DMatrix(vnypT_sin_tot, norder, np);
 
     int diff_flag = paraRdr->getVal("differential_flag");
-    if (diff_flag == 1 or diff_flag > 10) {
+    if (diff_flag == 1 or diff_flag >= 10) {
         deleteA2DMatrix(dNdydTdtau_eq, nTcut);
         deleteA2DMatrix(dNdydTdtau_vis, nTcut);
         deleteA2DMatrix(dNdydTdtau_bulkvis, nTcut);
@@ -273,7 +291,7 @@ ThermalPhoton::~ThermalPhoton() {
         deleteA5DMatrix(dNd2pTdphidydTdtau_tot, nTcut, nTaucut, np, nphi);
     }
 
-    if (diff_flag == 2 or diff_flag > 10) {
+    if (diff_flag == 2 or diff_flag >= 10) {
         deleteA2DMatrix(dNdydxperpdtau_eq, n_xperp_cut);
         deleteA2DMatrix(dNdydxperpdtau_vis, n_xperp_cut);
         deleteA2DMatrix(dNdydxperpdtau_bulkvis, n_xperp_cut);
@@ -549,7 +567,8 @@ void ThermalPhoton::calThermalPhotonemission_3d(
 
 void ThermalPhoton::calThermalPhotonemission(
     vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi,
-    int Tb_length, double T, vector<double> &volume, double fraction) {
+    int Tb_length, double T, vector<double> &volume, double fraction,
+    double muB) {
     // photon emission equilibrium rate at local rest cell
     vector<double> em_eqrate(Tb_length, 0);
     // photon emission viscous correction at local rest cell
@@ -558,7 +577,7 @@ void ThermalPhoton::calThermalPhotonemission(
     vector<double> em_bulkvis(Tb_length, 0);
 
     getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, 0., em_eqrate, em_visrate, em_bulkvis);
+        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
 
     int n_pt_point = nrapidity * np * nphi;
 
@@ -612,7 +631,7 @@ void ThermalPhoton::calThermalPhotonemission(
 void ThermalPhoton::calThermalPhotonemissiondTdtau(
     vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi,
     int Tb_length, double T, double tau, vector<double> &volume,
-    double fraction) {
+    double fraction, double muB) {
     // skip cells outside the (T, tau) binning range
     const double tol = 1e-8;
     if (T < Tcut_low - tol || T > Tcut_high + tol || tau < Taucut_low - tol
@@ -628,7 +647,7 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau(
     vector<double> em_bulkvis(Tb_length, 0);
 
     getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, 0., em_eqrate, em_visrate, em_bulkvis);
+        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
 
     int n_pt_point = nrapidity * np * nphi;
 
@@ -722,7 +741,7 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau_3d(
 void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
     vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi,
     int Tb_length, double T, double x_local, double tau, vector<double> &volume,
-    double fraction) {
+    double fraction, double muB) {
     // skip cells outside the (x_perp, tau) binning range
     const double tol = 1e-8;
     if (x_local < xperp_low - tol || x_local > xperp_high + tol
@@ -737,7 +756,7 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
     // photon emission bulk viscous correction at local rest cell
     vector<double> em_bulkvis(Tb_length, 0);
     getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, 0., em_eqrate, em_visrate, em_bulkvis);
+        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
 
     int n_pt_point = nrapidity * np * nphi;
 
@@ -846,10 +865,9 @@ void ThermalPhoton::calPhoton_SpvnpT(
                         (dNd2pTdphidy[i][j][k] * sin(order * phi[j]) * weight);
                     vnypT_cos[order][i][k] += cos_tmp;
                     vnypT_sin[order][i][k] += sin_tmp;
-                    if (std::abs(y[k]) < 0.5) {
-                        // only integrate mid-rapidity
-                        vnpT_cos[order][i] += cos_tmp * dy;
-                        vnpT_sin[order][i] += sin_tmp * dy;
+                    if (midrapidity_weights[k] != 0.) {
+                        vnpT_cos[order][i] += cos_tmp * midrapidity_weights[k];
+                        vnpT_sin[order][i] += sin_tmp * midrapidity_weights[k];
                     }
                 }
             }
@@ -945,18 +963,18 @@ void ThermalPhoton::output_photon_spectra_dTdtau(string path) {
                 double temp_dNdypTdpT_tot = 0.0;
                 for (int l = 0; l < nphi; l++) {
                     for (int irap = 0; irap < nrapidity; irap++) {
+                        const double weight =
+                            phi_weight[l] * midrapidity_weights[irap];
+                        if (weight == 0.) continue;
                         temp_dNdypTdpT_eq +=
-                            (dNd2pTdphidydTdtau_eq[i][j][k][l][irap]
-                             * phi_weight[l] * dy);
+                            (dNd2pTdphidydTdtau_eq[i][j][k][l][irap] * weight);
                         temp_dNdypTdpT_vis +=
-                            (dNd2pTdphidydTdtau_vis[i][j][k][l][irap]
-                             * phi_weight[l] * dy);
+                            (dNd2pTdphidydTdtau_vis[i][j][k][l][irap] * weight);
                         temp_dNdypTdpT_bulkvis +=
                             (dNd2pTdphidydTdtau_bulkvis[i][j][k][l][irap]
-                             * phi_weight[l] * dy);
+                             * weight);
                         temp_dNdypTdpT_tot +=
-                            (dNd2pTdphidydTdtau_tot[i][j][k][l][irap]
-                             * phi_weight[l] * dy);
+                            (dNd2pTdphidydTdtau_tot[i][j][k][l][irap] * weight);
                     }
                 }
                 ofeq << temp_dNdypTdpT_eq << "   ";
@@ -983,8 +1001,12 @@ void ThermalPhoton::calPhoton_SpvnpT_dTdtau() {
         for (int j = 0; j < nTaucut; j++) {
             for (int k = 0; k < np; k++) {
                 for (int l = 0; l < nphi; l++) {
-                    double weight = p[k] * p_weight[k] * phi_weight[l] * dy;
+                    const double transverse_weight =
+                        p[k] * p_weight[k] * phi_weight[l];
                     for (int irap = 0; irap < nrapidity; irap++) {
+                        const double weight =
+                            transverse_weight * midrapidity_weights[irap];
+                        if (weight == 0.) continue;
                         dNdydTdtau_eq[i][j] +=
                             (dNd2pTdphidydTdtau_eq[i][j][k][l][irap] * weight);
                         dNdydTdtau_vis[i][j] +=
@@ -1060,8 +1082,12 @@ void ThermalPhoton::calPhoton_SpvnpT_dxperpdtau() {
         for (int j = 0; j < n_tau_cut_xtau; j++) {
             for (int k = 0; k < np; k++) {
                 for (int l = 0; l < nphi; l++) {
-                    double weight = p[k] * p_weight[k] * phi_weight[l] * dy;
+                    const double transverse_weight =
+                        p[k] * p_weight[k] * phi_weight[l];
                     for (int irap = 0; irap < nrapidity; irap++) {
+                        const double weight =
+                            transverse_weight * midrapidity_weights[irap];
+                        if (weight == 0.) continue;
                         dNdydxperpdtau_eq[i][j] +=
                             (dNd2pTdphidydxperpdtau_eq[i][j][k][l][irap]
                              * weight);

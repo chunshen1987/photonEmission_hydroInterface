@@ -557,6 +557,7 @@ void HydroinfoH5::getHydroinfoOnlattice(
     fluidCellptr->pi[3][2] = fluidCellptr->pi[2][3];
     fluidCellptr->pi[3][3] = pi33[frameIdx][xIdx][yIdx];
     fluidCellptr->bulkPi = BulkPi[frameIdx][xIdx][yIdx];
+    fluidCellptr->muB = 0.;
 }
 
 void HydroinfoH5::getHydroinfo(
@@ -595,6 +596,7 @@ void HydroinfoH5::getHydroinfo(
         cubeInterpShell(xIdx, yIdx, frameIdx, xInc, yInc, tauInc, Temperature);
     fluidCellptr->pressure =
         cubeInterpShell(xIdx, yIdx, frameIdx, xInc, yInc, tauInc, Pressure);
+    fluidCellptr->muB = 0.;
     if (Visflag == 1) {
         fluidCellptr->pi[0][0] =
             cubeInterpShell(xIdx, yIdx, frameIdx, xInc, yInc, tauInc, pi00);
@@ -641,6 +643,7 @@ void HydroinfoH5::setZero_fluidCell(fluidCell* fluidCellptr) {
     for (int i = 0; i < 4; i++)
         for (int j = 0; j < 4; j++) fluidCellptr->pi[i][j] = 0.0e0;
     fluidCellptr->bulkPi = 0.0e0;
+    fluidCellptr->muB = 0.;
 }
 
 double HydroinfoH5::cubeInterpShell(

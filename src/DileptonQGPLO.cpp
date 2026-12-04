@@ -74,6 +74,7 @@ double DileptonQGPLO::l3f(double x) {
 
 void DileptonQGPLO::rho_LO(
     double o, double k, double mu, double &rT, double &rL) {
+    if (rho_LO_small_k(o, k, mu, rT, rL)) return;
     // leading order result, see (2.4) of 1910.09567
     // (mu dependence not actually published yet...)
     double rV, r00;

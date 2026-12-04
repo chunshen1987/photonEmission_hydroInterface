@@ -22,13 +22,24 @@ except:
 visType = 3
 print("Making plots from {} ...".format(RESULTS))
 
+
+def read_channel(channel):
+    return loadtxt(
+        path.join(RESULTS, "{}_Spvn_{}.dat".format(channel, ViscousList[visType])),
+        ndmin=2,
+    )
+
+
+def elliptic_flow(data):
+    return data[:, 4] + 1j * data[:, 5]
+
+
 npT = 0
 # plot photon spectra
 fig = plt.figure()
 ax = plt.axes([0.12, 0.12, 0.83, 0.83])
 for ichannel in QGPList + HGList:
-    data = loadtxt(path.join(
-        RESULTS, "{}_SPvn_{}.dat".format(ichannel, ViscousList[visType])))
+    data = read_channel(ichannel)
     npT = len(data[:, 0])
     plt.plot(data[:, 0], data[:, 1], label=ichannel)
 plt.legend(loc=0)
@@ -42,13 +53,11 @@ QGPtotal = zeros(npT)
 HGtotal = zeros(npT)
 Thermaltotal = zeros(npT)
 for ichannel in QGPList:
-    data = loadtxt(path.join(
-        RESULTS, "{}_SPvn_{}.dat".format(ichannel, ViscousList[visType])))
+    data = read_channel(ichannel)
     pTArr = data[:, 0]
     QGPtotal += data[:, 1]
 for ichannel in HGList:
-    data = loadtxt(path.join(
-        RESULTS, "{}_SPvn_{}.dat".format(ichannel, ViscousList[visType])))
+    data = read_channel(ichannel)
     HGtotal += data[:, 1]
 Thermaltotal = QGPtotal + HGtotal
 fig = plt.figure()
@@ -66,32 +75,36 @@ plt.savefig("photon_spectra_QGP_and_HG.pdf")
 fig = plt.figure()
 ax = plt.axes([0.12, 0.12, 0.83, 0.83])
 for ichannel in QGPList + HGList:
-    data = loadtxt(path.join(
-        RESULTS, "{}_SPvn_{}.dat".format(ichannel, ViscousList[visType])))
-    plt.plot(data[:, 0], data[:, 7], label=ichannel)
+    data = read_channel(ichannel)
+    plt.plot(data[:, 0], absolute(elliptic_flow(data)), label=ichannel)
 plt.legend(loc=0)
 plt.xlabel(r"$p_T$ (GeV)")
 plt.ylabel(r"$v_2$")
 plt.savefig("photon_v2_individual_channels.pdf")
 
 pTArr = zeros(npT)
-QGPv2 = zeros(npT)
-HGv2 = zeros(npT)
+QGPmoment = zeros(npT, dtype=complex)
+HGmoment = zeros(npT, dtype=complex)
 Thermalv2 = zeros(npT)
 fig = plt.figure()
 ax = plt.axes([0.12, 0.12, 0.83, 0.83])
 for ichannel in QGPList:
-    data = loadtxt(path.join(
-        RESULTS, "{}_SPvn_{}.dat".format(ichannel, ViscousList[visType])))
+    data = read_channel(ichannel)
     pTArr = data[:, 0]
-    QGPv2 += data[:, 1]*data[:, 7]
-QGPv2 = QGPv2/QGPtotal
+    QGPmoment += data[:, 1] * elliptic_flow(data)
 for ichannel in HGList:
-    data = loadtxt(path.join(
-        RESULTS, "{}_SPvn_{}.dat".format(ichannel, ViscousList[visType])))
-    HGv2 += data[:, 1]*data[:, 7]
-HGv2 = HGv2/HGtotal
-Thermalv2 = (QGPv2*QGPtotal + HGv2*HGtotal)/Thermaltotal
+    data = read_channel(ichannel)
+    HGmoment += data[:, 1] * elliptic_flow(data)
+QGPv2 = absolute(divide(
+    QGPmoment, QGPtotal, out=zeros_like(QGPmoment), where=QGPtotal != 0
+))
+HGv2 = absolute(divide(
+    HGmoment, HGtotal, out=zeros_like(HGmoment), where=HGtotal != 0
+))
+Thermalv2 = absolute(divide(
+    QGPmoment + HGmoment, Thermaltotal, out=zeros_like(QGPmoment),
+    where=Thermaltotal != 0
+))
 fig = plt.figure()
 ax = plt.axes([0.12, 0.12, 0.83, 0.83])
 plt.plot(pTArr, QGPv2, label="QGP")

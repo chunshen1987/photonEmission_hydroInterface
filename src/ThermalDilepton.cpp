@@ -5,6 +5,7 @@
 
 #include "ThermalDilepton.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -163,6 +164,24 @@ ThermalDilepton::~ThermalDilepton() {
 //     checkRates.close();
 // }
 
+bool ThermalDilepton::rho_LO_small_k(
+    double o, double k, double mu, double &rT, double &rL) {
+    if (k > 1e-2 || o <= k) return false;
+
+    // The arguments are in units of T. Expand the time-like Born result
+    // through (k/T)^2 to avoid subtracting nearly equal Fermi integrals.
+    const double f_plus = 1. / (1. + std::exp(0.5 * o + mu));
+    const double f_minus = 1. / (1. + std::exp(0.5 * o - mu));
+    const double blocking = 1. - f_plus - f_minus;
+    const double curvature = f_plus * (1. - f_plus) * (1. - 2. * f_plus)
+                             + f_minus * (1. - f_minus) * (1. - 2. * f_minus);
+    const double correction = k * k * curvature;
+    const double prefactor = (o - k) * (o + k) / (4. * M_PI);
+    rT = prefactor * (blocking - correction / 20.);
+    rL = prefactor * (blocking - correction / 40.);
+    return true;
+}
+
 void ThermalDilepton::getEmissionRate(
     vector<double> &Eq, const double T, const double muB,
     vector<double> &eqrate_ptr, vector<double> &eqrateT_ptr,
@@ -172,7 +191,7 @@ void ThermalDilepton::getEmissionRate(
         for (unsigned int i = 0; i < Eq.size(); i++) {
             int iM = static_cast<int>(i / npoints) % nMInv_;
             double MInv = MInv_[iM];
-            double k = sqrt(Eq[i] * Eq[i] - MInv * MInv);
+            double k = sqrt(std::max(0., (Eq[i] - MInv) * (Eq[i] + MInv)));
             double rateTot, rateT, rateL;
             analyticRates(Eq[i], k, muB, T, ml_, rateTot, rateT, rateL);
             eqrate_ptr[i] = rateTot;
@@ -184,7 +203,7 @@ void ThermalDilepton::getEmissionRate(
         for (unsigned int i = 0; i < Eq.size(); i++) {
             int iM = static_cast<int>(i / npoints) % nMInv_;
             double MInv = MInv_[iM];
-            double k = sqrt(Eq[i] * Eq[i] - MInv * MInv);
+            double k = sqrt(std::max(0., (Eq[i] - MInv) * (Eq[i] + MInv)));
             double rateTot, rateT, rateL;
             getRateFromTable(
                 Eq[i], k, MInv, alphaS_, muB, T, mlsq_, rateTot, rateT, rateL);
@@ -230,13 +249,13 @@ void ThermalDilepton::calThermalDileptonemission_3d(
 
 void ThermalDilepton::calThermalDileptonemission(
     vector<double> &Eq, int Tb_length, double T, vector<double> &volume,
-    double fraction) {
+    double fraction, double muB) {
     // photon emission equilibrium rate at local rest cell
     vector<double> em_eqrate(Tb_length, 0);
     vector<double> em_eqrateT(Tb_length, 0);
     vector<double> em_eqrateL(Tb_length, 0);
 
-    getEmissionRate(Eq, T, 0., em_eqrate, em_eqrateT, em_eqrateL);
+    getEmissionRate(Eq, T, muB, em_eqrate, em_eqrateT, em_eqrateL);
 
     int n_pt_point = nMInv_ * nrapidity * np * nphi;
 

@@ -100,6 +100,7 @@ double DileptonQGPNLO::l3f(double x) {
 
 void DileptonQGPNLO::rho_LO(
     double o, double k, double mu, double &rT, double &rL) {
+    if (rho_LO_small_k(o, k, mu, rT, rL)) return;
     // leading order result, see (2.4) of 1910.09567
     // (mu dependence not actually published yet...)
     double rV, r00;
@@ -170,8 +171,10 @@ int DileptonQGPNLO::getIdx(double xval, std::vector<double> &xTable) {
 }
 
 void DileptonQGPNLO::interp(
-    const double alpha, const double muOverT, const double MOverT,
+    const double alpha, const double muBOverT, const double MOverT,
     const double kOverT, double &resRhoT, double &resRhoL) {
+    // The electromagnetic spectral function is even in muB.
+    const double muOverT = std::abs(muBOverT);
     const int i = getIdx(alpha, alphaS_list);
     const int j = getIdx(muOverT, muoverT_list);
     const int k = getIdx(MOverT, MoverT_list);

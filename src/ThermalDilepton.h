@@ -49,6 +49,10 @@ class ThermalDilepton {
     double ***vnMInvpT_cos_eqT, ***vnMInvpT_sin_eqT;
     double ***vnMInvpT_cos_eqL, ***vnMInvpT_sin_eqL;
 
+  protected:
+    static bool rho_LO_small_k(
+        double o, double k, double mu, double &rT, double &rL);
+
   public:
     ThermalDilepton(
         std::shared_ptr<ParameterReader> paraRdr_in,
@@ -100,7 +104,7 @@ class ThermalDilepton {
         std::vector<double> &eqrateL_ptr);
     void calThermalDileptonemission(
         std::vector<double> &Eq, int Tb_length, double T,
-        std::vector<double> &volume, double fraction);
+        std::vector<double> &volume, double fraction, double muB = 0.);
     void calThermalDileptonemission_3d(
         std::vector<double> &Eq, double T, double muB, double volume,
         double fraction);

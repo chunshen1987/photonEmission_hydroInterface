@@ -13,6 +13,7 @@ struct fluidCell {
     float vx, vy, vz;
     float pi[4][4];
     float bulkPi;
+    float muB;
 };
 
 class fluidCell_2D {

@@ -29,7 +29,7 @@ class DileptonQGPNLO : public ThermalDilepton {
 
     int getIdx(double xval, std::vector<double> &xTable);
     void interp(
-        const double alpha, const double muOverT, const double MOverT,
+        const double alpha, const double muBOverT, const double MOverT,
         const double kOverT, double &resRhoT, double &resRhoL);
     int approx_rho(double *input, double &rT, double &rL);
     double mllFactor(double x);

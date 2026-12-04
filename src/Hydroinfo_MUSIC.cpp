@@ -728,6 +728,9 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
         ixmax = static_cast<int>(header[2]);
         hydroDx = header[3];
         hydroXmax = std::abs(header[4]);
+        iymax = static_cast<int>(header[5]);
+        hydroDy = header[6];
+        hydroYmax = std::abs(header[7]);
         ietamax = static_cast<int>(header[8]);
         if (ietamax == 1) {
             boost_invariant_ = true;
@@ -867,14 +870,14 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
 template <typename Cell>
 void Hydroinfo_MUSIC::build_idx_map(const std::vector<Cell> &lattice) {
     // cells missing from the lattice map to index 0 (the zero cell)
+    const int ny = hydroWhichHydro == 12 ? iymax : ixmax;
     const long long ncells =
-        static_cast<long long>(itaumax + 1) * ixmax * ixmax * ietamax;
+        static_cast<long long>(itaumax + 1) * ixmax * ny * ietamax;
     idx_map_.assign(ncells, 0);
     for (std::size_t i = 0; i < lattice.size(); i++) {
         const auto &cell_i = lattice[i];
         const long long cell_idx =
-            ((static_cast<long long>(cell_i.itau) * ietamax + cell_i.ieta)
-                 * ixmax
+            ((static_cast<long long>(cell_i.itau) * ietamax + cell_i.ieta) * ny
              + cell_i.iy)
                 * ixmax
             + cell_i.ix;
@@ -884,6 +887,7 @@ void Hydroinfo_MUSIC::build_idx_map(const std::vector<Cell> &lattice) {
 
 void Hydroinfo_MUSIC::getHydroValues(
     float x, float y, float z, float t, fluidCell *info) {
+    info->muB = 0.;
     if (hydroWhichHydro == 12 && idx_map_.empty()) {
         build_idx_map(lattice_new_);
     }
@@ -909,23 +913,23 @@ void Hydroinfo_MUSIC::getHydroValues(
         eta = z;
     }
 
+    const int ny = hydroWhichHydro == 12 ? iymax : ixmax;
+    const float dy = get_hydro_dy();
+    const float ymax = hydroWhichHydro == 12 ? hydroYmax : hydroXmax;
     int itau = static_cast<int>((tau - hydroTau0) / hydroDtau + 0.0001);
     int ix = static_cast<int>((hydroXmax + x) / hydroDx + 0.0001);
-    int iy = static_cast<int>((hydroXmax + y) / hydroDx + 0.0001);
-    int ieta = static_cast<int>((hydro_eta_max + eta) / hydroDeta + 0.0001);
+    int iy = static_cast<int>((ymax + y) / dy + 0.0001);
 
     float taufrac = (tau - hydroTau0) / hydroDtau - static_cast<float>(itau);
     float xfrac =
         (x - (static_cast<float>(ix) * hydroDx - hydroXmax)) / hydroDx;
-    float yfrac =
-        (y - (static_cast<float>(iy) * hydroDx - hydroXmax)) / hydroDx;
-    float etafrac =
-        (eta / hydroDeta - static_cast<float>(ieta)
-         + 0.5 * static_cast<float>(ietamax));
-
-    if (boost_invariant_) {
-        ieta = 0;
-        etafrac = 0.;
+    float yfrac = (y - (static_cast<float>(iy) * dy - ymax)) / dy;
+    int ieta = 0;
+    float etafrac = 0.;
+    if (!boost_invariant_) {
+        ieta = static_cast<int>((hydro_eta_max + eta) / hydroDeta + 0.0001);
+        etafrac = eta / hydroDeta - static_cast<float>(ieta)
+                  + 0.5 * static_cast<float>(ietamax);
     }
 
     if (ix < 0 || ix >= ixmax) {
@@ -943,10 +947,10 @@ void Hydroinfo_MUSIC::getHydroValues(
         info->vz = 0.0;
         return;
     }
-    if (iy < 0 || iy >= ixmax) {
+    if (iy < 0 || iy >= ny) {
         cout << "[Hydroinfo_MUSIC::getHydroValues]: "
              << "WARNING - y out of range, y=" << y << ", iy=" << iy
-             << ", iymax=" << ixmax << endl;
+             << ", iymax=" << ny << endl;
         cout << "x=" << x << " y=" << y << " eta=" << eta << " ix=" << ix
              << " iy=" << iy << " ieta=" << ieta << endl;
         cout << "t=" << t << " tau=" << tau << " itau=" << itau
@@ -958,7 +962,7 @@ void Hydroinfo_MUSIC::getHydroValues(
         info->vz = 0.0;
         return;
     }
-    if (itau < 0 || itau > itaumax) {
+    if (tau < hydroTau0 || itau < 0 || itau > itaumax) {
         cout << "[Hydroinfo_MUSIC::getHydroValues]: WARNING - "
              << "tau out of range, itau=" << itau << ", itaumax=" << itaumax
              << endl;
@@ -994,7 +998,7 @@ void Hydroinfo_MUSIC::getHydroValues(
         }
         for (int ipy = 0; ipy < 2; ipy++) {
             int py;
-            if (ipy == 0 || iy == ixmax - 1) {
+            if (ipy == 0 || iy == ny - 1) {
                 py = iy;
             } else {
                 py = iy + 1;
@@ -1017,7 +1021,7 @@ void Hydroinfo_MUSIC::getHydroValues(
                         (px
                          + ixmax
                                * (py
-                                  + static_cast<long long>(ixmax)
+                                  + static_cast<long long>(ny)
                                         * (peta
                                            + static_cast<long long>(ietamax)
                                                  * ptau)));
@@ -1198,6 +1202,7 @@ void Hydroinfo_MUSIC::getHydroValues(
         info->vy = uy / ut;
         info->vz = uz / ut;
         info->temperature = HydroCell3DnewInterp.temperature;
+        info->muB = HydroCell3DnewInterp.muB;
         info->ed = 1.0;
         info->sd = 0.0;
         info->pressure = 0.0;
@@ -1241,6 +1246,9 @@ void Hydroinfo_MUSIC::get_hydro_cell_info_3d(
 }
 
 void Hydroinfo_MUSIC::output_temperature_evolution(string filename_base) {
+    const int ny = hydroWhichHydro == 12 ? iymax : ixmax;
+    const float ymax = hydroWhichHydro == 12 ? hydroYmax : hydroXmax;
+    const float dy = get_hydro_dy();
     fluidCell *hydroInfo = new fluidCell;
     for (int i = 0; i < itaumax; i++) {
         float tau = hydroTau0 + i * hydroDtau;
@@ -1249,8 +1257,8 @@ void Hydroinfo_MUSIC::output_temperature_evolution(string filename_base) {
         ofstream temp_evo(filename.str().c_str());
         for (int ix = 0; ix < ixmax; ix++) {
             float x_local = -hydroXmax + ix * hydroDx;
-            for (int iy = 0; iy < ixmax; iy++) {
-                float y_local = -hydroXmax + iy * hydroDx;
+            for (int iy = 0; iy < ny; iy++) {
+                float y_local = -ymax + iy * dy;
                 getHydroValues(x_local, y_local, 0.0, tau, hydroInfo);
                 float temp_local = hydroInfo->temperature;
                 temp_evo << scientific << setw(16) << setprecision(8)

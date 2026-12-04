@@ -35,7 +35,7 @@ void QGPAMYCollinear::NetBaryonCorrection(
     double T, double muB, std::vector<double> &Eq,
     std::vector<double> &eqrate_ptr) {
     muB = std::abs(muB);
-    if (muB < 1e-8) return;
+    if (muB == 0.) return;
 
     // set the upper limit to 0.4 GeV for this parameterization
     muB = std::min(0.4, muB);
@@ -44,14 +44,17 @@ void QGPAMYCollinear::NetBaryonCorrection(
 
     for (unsigned int i = 0; i < Eq.size(); i++) {
         double x = Eq[i] / T;
-        double famy =
-            (1.
-             + ((-0.008673644436239206 + 0.0009992379594915468 * x) * muB_over_T
-                / (1. - 0.05587549314290918 * x + 0.20423253055206605 * x * x))
-             + ((0.24476805976626895
-                 + 0.04706777450080506 * x * muB_over_T * muB_over_T)
-                / (1. - 0.001394126856568418 * x
-                   + 0.20423253055206605 * x * x)));
-        eqrate_ptr[i] *= famy;
+        const double quadratic_denominator =
+            1. - 0.001394126856568418 * x + 0.20423253055206605 * x * x;
+        const double fit_at_zero =
+            1. + 0.24476805976626895 / quadratic_denominator;
+        const double linear_term =
+            (-0.008673644436239206 + 0.0009992379594915468 * x) * muB_over_T
+            / (1. - 0.05587549314290918 * x + 0.20423253055206605 * x * x);
+        const double quadratic_term = 0.04706777450080506 * x * muB_over_T
+                                      * muB_over_T / quadratic_denominator;
+        // Apply the fit relative to its zero-density value. The underlying
+        // AMY rate already supplies the normalization at zero density.
+        eqrate_ptr[i] *= 1. + (linear_term + quadratic_term) / fit_at_zero;
     }
 }

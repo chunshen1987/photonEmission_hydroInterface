@@ -65,7 +65,7 @@ enable_polyakov_suppression = 0   # apply the polyakov suppression to QGP photon
 differential_flag = 0        # determine whether to output differential photon yield and vn
                              # 1: differential in T and tau
                              # 2: differential in x and tau
-                             # 10: differeitial in all options above
+                             # 10: both differential outputs
 nTaucut = 50                 # number of points in tau (range of tau is specified by tau_start and tau_end)
 nTcut = 50                   # number of points in T (range of T is specified by T_cuthigh and T_cutlow)
 n_xperp_cut = 101            # number of points in x

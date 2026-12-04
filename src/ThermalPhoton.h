@@ -47,6 +47,7 @@ class ThermalPhoton {
     double *p, *p_weight;
     double *phi, *phi_weight;
     std::vector<double> y;
+    std::vector<double> midrapidity_weights;
     std::vector<double> theta;
 
     double ***dNd2pTdphidy_eq, ***dNd2pTdphidy_vis, ***dNd2pTdphidy_tot;
@@ -127,6 +128,9 @@ class ThermalPhoton {
         double Xmin, double dX, int nX, double Ymin, double dY, int nY);
 
     double get_dy() { return (dy); }
+    double get_midrapidity_weight(int i) const {
+        return midrapidity_weights[i];
+    }
 
     double getPhotonp(int i) { return (p[i]); }
     double getPhoton_pweight(int i) { return (p_weight[i]); }
@@ -162,7 +166,7 @@ class ThermalPhoton {
     void calThermalPhotonemission(
         std::vector<double> &Eq, std::vector<double> &pi_zz,
         std::vector<double> &bulkPi, int Tb_length, double T,
-        std::vector<double> &volume, double fraction);
+        std::vector<double> &volume, double fraction, double muB = 0.);
     void calThermalPhotonemission_3d(
         std::vector<double> &Eq, std::vector<double> &pi_zz,
         std::vector<double> &bulkPi, double T, double muB, double volume,
@@ -170,7 +174,7 @@ class ThermalPhoton {
     void calThermalPhotonemissiondTdtau(
         std::vector<double> &Eq, std::vector<double> &pi_zz,
         std::vector<double> &bulkPi, int Tb_length, double T, double tau,
-        std::vector<double> &volume, double fraction);
+        std::vector<double> &volume, double fraction, double muB = 0.);
     void calThermalPhotonemissiondTdtau_3d(
         std::vector<double> &Eq, std::vector<double> &pi_zz,
         std::vector<double> &bulkPi, double T, double muB, double tau,
@@ -178,7 +182,8 @@ class ThermalPhoton {
     void calThermalPhotonemissiondxperpdtau(
         std::vector<double> &Eq, std::vector<double> &pi_zz,
         std::vector<double> &bulkPi, int Tb_length, double T, double x_local,
-        double tau, std::vector<double> &volume, double fraction);
+        double tau, std::vector<double> &volume, double fraction,
+        double muB = 0.);
     void calThermalPhotonemissiondxperpdtau_3d(
         std::vector<double> &Eq, std::vector<double> &pi_zz,
         std::vector<double> &bulkPi, double T, double muB, double x_local,
