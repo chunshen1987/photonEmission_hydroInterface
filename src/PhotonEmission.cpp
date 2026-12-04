@@ -26,18 +26,10 @@
 
 using namespace std;
 using ARSENAL::createA2DMatrix;
-using ARSENAL::createA3DMatrix;
-using ARSENAL::createA5DMatrix;
 using ARSENAL::deleteA2DMatrix;
-using ARSENAL::deleteA3DMatrix;
-using ARSENAL::deleteA5DMatrix;
 using TENSORTRANSFORM::getTransverseflow_u_mu_low;
 
 namespace {
-double normalize_harmonic(double moment, double yield) {
-    return yield == 0. ? 0. : moment / yield;
-}
-
 double mode12_qgp_bulk_input(double bulk_over_enthalpy, double cs2) {
     if (bulk_over_enthalpy == 0.) return 0.;
     const double conformality = 1. / 3. - cs2;
@@ -64,7 +56,6 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
     hydro_mode = static_cast<HydroReadMode>(
         static_cast<int>(paraRdr->getVal("hydro_flag")));
     include_viscosity = paraRdr->getVal("HydroinfoVisflag", 1) == 1;
-    differential_flag = paraRdr->getVal("differential_flag");
     turn_off_transverse_flow = paraRdr->getVal("turn_off_transverse_flow");
     turn_on_muB_ = static_cast<int>(paraRdr->getVal("turn_on_muB", 1));
 
@@ -72,7 +63,6 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
     np = paraRdr->getVal("np");
     nphi = paraRdr->getVal("nphi");
     nrapidity = paraRdr->getVal("nrapidity");
-    norder = paraRdr->getVal("norder");
     nMInv_ = paraRdr->getVal("nMInv");
 
     set_hydroGridinfo();
@@ -82,33 +72,6 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
     InitializePhotonEmissionRateTables();
 
     dilepton_nRapidity_ = dilepton_QGPNLO->get_nRapidity();
-
-    dNd2pTdphidy_eq = createA3DMatrix(np, nphi, nrapidity, 0.);
-    dNd2pTdphidy = createA3DMatrix(np, nphi, nrapidity, 0.);
-    dNd2pT_eq.resize(np, 0);
-    dNd2pT.resize(np, 0);
-
-    vnpT_cos_eq = createA2DMatrix(norder, np, 0.);
-    vnpT_sin_eq = createA2DMatrix(norder, np, 0.);
-    vnpT_cos = createA2DMatrix(norder, np, 0.);
-    vnpT_sin = createA2DMatrix(norder, np, 0.);
-
-    dNdy_eq = 0.0;
-    dNdy_tot = 0.0;
-    vn_cos_eq.resize(norder, 0.);
-    vn_sin_eq.resize(norder, 0.);
-    vn_cos_tot.resize(norder, 0.);
-    vn_sin_tot.resize(norder, 0.);
-}
-
-PhotonEmission::~PhotonEmission() {
-    deleteA3DMatrix(dNd2pTdphidy_eq, np, nphi);
-    deleteA3DMatrix(dNd2pTdphidy, np, nphi);
-
-    deleteA2DMatrix(vnpT_cos_eq, norder);
-    deleteA2DMatrix(vnpT_sin_eq, norder);
-    deleteA2DMatrix(vnpT_cos, norder);
-    deleteA2DMatrix(vnpT_sin, norder);
 }
 
 void PhotonEmission::set_hydroGridinfo() {
@@ -168,9 +131,7 @@ void PhotonEmission::print_hydroGridinfo() {
     cout << "Photon momentum: " << paraRdr->getVal("photon_q_i") << " to "
          << paraRdr->getVal("photon_q_f") << " GeV, "
          << "n_q =" << np << endl;
-    cout << "Photon momentum angles: " << paraRdr->getVal("photon_phi_q_i")
-         << " to " << paraRdr->getVal("photon_phi_q_f") << ", n_phi=" << nphi
-         << endl;
+    cout << "Photon momentum azimuth: [0, 2 pi], n_phi=" << nphi << endl;
     cout << "Photon momentum rapidity: " << paraRdr->getVal("photon_y_i")
          << " to " << paraRdr->getVal("photon_y_f") << ", n_y =" << nrapidity
          << endl;
@@ -224,45 +185,57 @@ void PhotonEmission::InitializePhotonEmissionRateTables() {
 
     if (calHGIdFlag == 1) {
         photon_pirho = std::unique_ptr<ThermalPhoton>(
-            new ThermalPhoton(paraRdr, "pion_rho_to_pion_gamma"));
+            new ThermalPhoton(paraRdr, "pion_rho_to_pion_gamma", false));
         photon_pirho->setupEmissionrateFromFile(
             photonrate_tb_Tmin, photonrate_tb_dT, photonrate_tb_Emin,
             photonrate_tb_dE, true, true);
         photon_KstarK = std::unique_ptr<ThermalPhoton>(
-            new ThermalPhoton(paraRdr, "K_Kstar_to_pion_gamma"));
+            new ThermalPhoton(paraRdr, "K_Kstar_to_pion_gamma", false));
         photon_KstarK->setupEmissionrateFromFile(
             photonrate_tb_Tmin, photonrate_tb_dT, photonrate_tb_Emin,
             photonrate_tb_dE, true, true);
         photon_piK = std::unique_ptr<ThermalPhoton>(
-            new ThermalPhoton(paraRdr, "pion_K_to_Kstar_gamma"));
+            new ThermalPhoton(paraRdr, "pion_K_to_Kstar_gamma", false));
         photon_piK->setupEmissionrateFromFile(
             photonrate_tb_Tmin, photonrate_tb_dT, photonrate_tb_Emin,
             photonrate_tb_dE, true, true);
         photon_piKstar = std::unique_ptr<ThermalPhoton>(
-            new ThermalPhoton(paraRdr, "pion_Kstar_to_K_gamma"));
+            new ThermalPhoton(paraRdr, "pion_Kstar_to_K_gamma", false));
         photon_piKstar->setupEmissionrateFromFile(
             photonrate_tb_Tmin, photonrate_tb_dT, photonrate_tb_Emin,
             photonrate_tb_dE, true, true);
         photon_pipi = std::unique_ptr<ThermalPhoton>(
-            new ThermalPhoton(paraRdr, "pion_pion_to_rho_gamma"));
+            new ThermalPhoton(paraRdr, "pion_pion_to_rho_gamma", false));
         photon_pipi->setupEmissionrateFromFile(
             photonrate_tb_Tmin, photonrate_tb_dT, photonrate_tb_Emin,
             photonrate_tb_dE, true, true);
         photon_rhoK = std::unique_ptr<ThermalPhoton>(
-            new ThermalPhoton(paraRdr, "rho_K_to_K_gamma"));
+            new ThermalPhoton(paraRdr, "rho_K_to_K_gamma", false));
         photon_rhoK->setupEmissionrateFromFile(
             photonrate_tb_Tmin, photonrate_tb_dT, photonrate_tb_Emin,
             photonrate_tb_dE, true, true);
         photon_rho = std::unique_ptr<ThermalPhoton>(
-            new ThermalPhoton(paraRdr, "rho_to_pion_pion_gamma"));
+            new ThermalPhoton(paraRdr, "rho_to_pion_pion_gamma", false));
         photon_rho->setupEmissionrateFromFile(
             photonrate_tb_Tmin, photonrate_tb_dT, photonrate_tb_Emin,
             photonrate_tb_dE, true, true);
-        photon_pirho_omegat = std::unique_ptr<ThermalPhoton>(
-            new ThermalPhoton(paraRdr, "pion_rho_to_omega_to_pion_gamma"));
+        photon_pirho_omegat = std::unique_ptr<ThermalPhoton>(new ThermalPhoton(
+            paraRdr, "pion_rho_to_omega_to_pion_gamma", false));
         photon_pirho_omegat->setupEmissionrateFromFile(
             photonrate_tb_Tmin, photonrate_tb_dT, photonrate_tb_Emin,
             photonrate_tb_dE, true, true);
+    }
+
+    qgp_channels = {photon_QGP_2_to_2.get(), photon_QGP_collinear.get()};
+    hadron_channels = {
+        photon_HG_meson.get(), photon_HG_omega.get(),
+        photon_HG_rho_spectralfun.get(), photon_HG_pipiBremsstrahlung.get()};
+    individual_hadrons.clear();
+    if (calHGIdFlag == 1) {
+        individual_hadrons = {photon_pirho.get(), photon_KstarK.get(),
+                              photon_piK.get(),   photon_piKstar.get(),
+                              photon_pipi.get(),  photon_rhoK.get(),
+                              photon_rho.get(),   photon_pirho_omegat.get()};
     }
 }
 
@@ -279,14 +252,14 @@ void PhotonEmission::calPhotonemission(
     }
 
     // photon momentum in the lab frame
-    double p_q[np], phi_q[nphi], y_q[nrapidity];
-    double sin_phiq[nphi], cos_phiq[nphi];
+    std::vector<double> p_q(np), y_q(nrapidity);
+    std::vector<double> sin_phiq(nphi), cos_phiq(nphi);
     double p_lab_local[4], p_lab_lowmu[4];
     double flow_u_mu_low[4];
     for (int k = 0; k < nrapidity; k++) {
         y_q[k] = photon_QGP_2_to_2->getPhotonrapidity(k);
     }
-    double dilepton_y[dilepton_nRapidity_];
+    std::vector<double> dilepton_y(dilepton_nRapidity_);
     for (int k = 0; k < dilepton_nRapidity_; k++) {
         dilepton_y[k] = dilepton_QGPNLO->getDileptonRapidity(k);
     }
@@ -294,12 +267,12 @@ void PhotonEmission::calPhotonemission(
         p_q[l] = photon_QGP_2_to_2->getPhotonp(l);
     }
     for (int m = 0; m < nphi; m++) {
-        phi_q[m] = photon_QGP_2_to_2->getPhotonphi(m);
-        sin_phiq[m] = sin(phi_q[m]);
-        cos_phiq[m] = cos(phi_q[m]);
+        const double phi = photon_QGP_2_to_2->getPhotonphi(m);
+        sin_phiq[m] = sin(phi);
+        cos_phiq[m] = cos(phi);
     }
 
-    double MInv[nMInv_];
+    std::vector<double> MInv(nMInv_);
     for (int j = 0; j < nMInv_; j++) {
         MInv[j] = dilepton_QGPLO->getDileptonMinv(j);
     }
@@ -509,234 +482,8 @@ void PhotonEmission::calPhotonemission(
                     }
                 }
 
-                // begin to calculate thermal photon emission
-                if (temp_local > T_sw_high) {  // QGP emission
-                    double QGP_fraction = 1.0;
-                    photon_QGP_2_to_2->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, idx_Tb,
-                        temp_local, volume, QGP_fraction, muB_local);
-                    photon_QGP_collinear->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, idx_Tb,
-                        temp_local, volume, QGP_fraction, muB_local);
-                    dilepton_QGPLO->calThermalDileptonemission(
-                        dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume, QGP_fraction, muB_local);
-                    dilepton_QGPNLO->calThermalDileptonemission(
-                        dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume, QGP_fraction, muB_local);
-                    if (differential_flag == 1 || differential_flag >= 10) {
-                        photon_QGP_2_to_2->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
-                            idx_Tb, temp_local, tau_local, volume, QGP_fraction,
-                            muB_local);
-                        photon_QGP_collinear->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
-                            idx_Tb, temp_local, tau_local, volume, QGP_fraction,
-                            muB_local);
-                    }
-                    if (differential_flag == 2 || differential_flag >= 10) {
-                        photon_QGP_2_to_2->calThermalPhotonemissiondxperpdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
-                            idx_Tb, temp_local, x_local, tau_local, volume,
-                            QGP_fraction, muB_local);
-                        photon_QGP_collinear
-                            ->calThermalPhotonemissiondxperpdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
-                                idx_Tb, temp_local, x_local, tau_local, volume,
-                                QGP_fraction, muB_local);
-                    }
-                } else if (temp_local > T_sw_low) {  // QGP and HG emission
-                    double QGP_fraction =
-                        ((temp_local - T_sw_low) / (T_sw_high - T_sw_low));
-                    double HG_fraction = 1. - QGP_fraction;
-                    photon_QGP_2_to_2->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, idx_Tb,
-                        temp_local, volume, QGP_fraction, muB_local);
-                    photon_QGP_collinear->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, idx_Tb,
-                        temp_local, volume, QGP_fraction, muB_local);
-                    dilepton_QGPLO->calThermalDileptonemission(
-                        dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume, QGP_fraction, muB_local);
-                    dilepton_QGPNLO->calThermalDileptonemission(
-                        dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume, QGP_fraction, muB_local);
-                    photon_HG_meson->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                        temp_local, volume, HG_fraction, muB_local);
-                    photon_HG_omega->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                        temp_local, volume, HG_fraction, muB_local);
-                    photon_HG_rho_spectralfun->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                        temp_local, volume, HG_fraction, muB_local);
-                    photon_HG_pipiBremsstrahlung->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                        temp_local, volume, HG_fraction, muB_local);
-                    if (differential_flag == 1 || differential_flag >= 10) {
-                        photon_QGP_2_to_2->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
-                            idx_Tb, temp_local, tau_local, volume, QGP_fraction,
-                            muB_local);
-                        photon_QGP_collinear->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
-                            idx_Tb, temp_local, tau_local, volume, QGP_fraction,
-                            muB_local);
-                        photon_HG_meson->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, tau_local, volume, HG_fraction,
-                            muB_local);
-                        photon_HG_omega->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, tau_local, volume, HG_fraction,
-                            muB_local);
-                        photon_HG_rho_spectralfun
-                            ->calThermalPhotonemissiondTdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
-                                idx_Tb, temp_local, tau_local, volume,
-                                HG_fraction, muB_local);
-                        photon_HG_pipiBremsstrahlung
-                            ->calThermalPhotonemissiondTdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
-                                idx_Tb, temp_local, tau_local, volume,
-                                HG_fraction, muB_local);
-                    }
-                    if (differential_flag == 2 || differential_flag >= 10) {
-                        photon_QGP_2_to_2->calThermalPhotonemissiondxperpdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
-                            idx_Tb, temp_local, x_local, tau_local, volume,
-                            QGP_fraction, muB_local);
-                        photon_QGP_collinear
-                            ->calThermalPhotonemissiondxperpdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
-                                idx_Tb, temp_local, x_local, tau_local, volume,
-                                QGP_fraction, muB_local);
-                        photon_HG_meson->calThermalPhotonemissiondxperpdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, x_local, tau_local, volume, HG_fraction,
-                            muB_local);
-                        photon_HG_omega->calThermalPhotonemissiondxperpdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, x_local, tau_local, volume, HG_fraction,
-                            muB_local);
-                        photon_HG_rho_spectralfun
-                            ->calThermalPhotonemissiondxperpdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
-                                idx_Tb, temp_local, x_local, tau_local, volume,
-                                HG_fraction, muB_local);
-                        photon_HG_pipiBremsstrahlung
-                            ->calThermalPhotonemissiondxperpdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
-                                idx_Tb, temp_local, x_local, tau_local, volume,
-                                HG_fraction, muB_local);
-                    }
-                    if (calHGIdFlag == 1) {
-                        photon_pirho->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_KstarK->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_piK->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_piKstar->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_pipi->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_rhoK->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_rho->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_pirho_omegat->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                    }
-                } else {  // hadronic emission
-                    double HG_fraction = 1.0;
-                    photon_HG_meson->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                        temp_local, volume, HG_fraction, muB_local);
-                    photon_HG_omega->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                        temp_local, volume, HG_fraction, muB_local);
-                    photon_HG_rho_spectralfun->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                        temp_local, volume, HG_fraction, muB_local);
-                    photon_HG_pipiBremsstrahlung->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                        temp_local, volume, HG_fraction, muB_local);
-                    if (differential_flag == 1 || differential_flag >= 10) {
-                        photon_HG_meson->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, tau_local, volume, HG_fraction,
-                            muB_local);
-                        photon_HG_omega->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, tau_local, volume, HG_fraction,
-                            muB_local);
-                        photon_HG_rho_spectralfun
-                            ->calThermalPhotonemissiondTdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
-                                idx_Tb, temp_local, tau_local, volume,
-                                HG_fraction, muB_local);
-                        photon_HG_pipiBremsstrahlung
-                            ->calThermalPhotonemissiondTdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
-                                idx_Tb, temp_local, tau_local, volume,
-                                HG_fraction, muB_local);
-                    }
-                    if (differential_flag == 2 || differential_flag >= 10) {
-                        photon_HG_meson->calThermalPhotonemissiondxperpdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, x_local, tau_local, volume, HG_fraction,
-                            muB_local);
-                        photon_HG_omega->calThermalPhotonemissiondxperpdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, x_local, tau_local, volume, HG_fraction,
-                            muB_local);
-                        photon_HG_rho_spectralfun
-                            ->calThermalPhotonemissiondxperpdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
-                                idx_Tb, temp_local, x_local, tau_local, volume,
-                                HG_fraction, muB_local);
-                        photon_HG_pipiBremsstrahlung
-                            ->calThermalPhotonemissiondxperpdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
-                                idx_Tb, temp_local, x_local, tau_local, volume,
-                                HG_fraction, muB_local);
-                    }
-                    if (calHGIdFlag == 1) {
-                        photon_pirho->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_KstarK->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_piK->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_piKstar->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_pipi->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_rhoK->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_rho->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                        photon_pirho_omegat->calThermalPhotonemission(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, volume, HG_fraction, muB_local);
-                    }
-                }
+                accumulateCell(
+                    temp_local, muB_local, tau_local, x_local, volume);
             }
         }
         cout << "frame " << frameId << " : ";
@@ -753,13 +500,13 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
     hydroinfo_MUSIC_ptr = reinterpret_cast<Hydroinfo_MUSIC *>(hydroinfo_ptr_in);
 
     // photon momentum in the lab frame
-    double p_q[np], phi_q[nphi], y_q[nrapidity], MInv[nMInv_];
-    double sin_phiq[nphi], cos_phiq[nphi];
+    std::vector<double> p_q(np), y_q(nrapidity), MInv(nMInv_);
+    std::vector<double> sin_phiq(nphi), cos_phiq(nphi);
     double p_lab_local[4];
     for (int k = 0; k < nrapidity; k++) {
         y_q[k] = photon_QGP_2_to_2->getPhotonrapidity(k);
     }
-    double dilepton_y[dilepton_nRapidity_];
+    std::vector<double> dilepton_y(dilepton_nRapidity_);
     for (int k = 0; k < dilepton_nRapidity_; k++) {
         dilepton_y[k] = dilepton_QGPNLO->getDileptonRapidity(k);
     }
@@ -767,9 +514,9 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
         p_q[l] = photon_QGP_2_to_2->getPhotonp(l);
     }
     for (int m = 0; m < nphi; m++) {
-        phi_q[m] = photon_QGP_2_to_2->getPhotonphi(m);
-        sin_phiq[m] = sin(phi_q[m]);
-        cos_phiq[m] = cos(phi_q[m]);
+        const double phi = photon_QGP_2_to_2->getPhotonphi(m);
+        sin_phiq[m] = sin(phi);
+        cos_phiq[m] = cos(phi);
     }
     for (int j = 0; j < nMInv_; j++) {
         MInv[j] = dilepton_QGPLO->getDileptonMinv(j);
@@ -794,6 +541,7 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
     const int dileptonEqtb_length = dilepton_nRapidity_ * np * nphi * nMInv_;
     dilepton_Eq_localrest_Tb.resize(dileptonEqtb_length, 0);
 
+    std::vector<double> volume(1);
     double tau_now = 0.0;
     double flow_u_mu_low[4];
     fluidCell_3D_new fluidCellptr;
@@ -819,7 +567,7 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
         }
 
         // volume element: tau*dtau*dx*dy*deta,
-        double volume = tau_local * volume_base;
+        volume[0] = tau_local * volume_base;
 
         const double temp_local = fluidCellptr.temperature;
         const double muB_local = turn_on_muB_ * fluidCellptr.muB;
@@ -955,450 +703,62 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
             }
         }
 
-        // begin to calculate thermal photon emission
-        if (temp_local > T_sw_high) {  // QGP emission
-            double QGP_fraction = 1.0;
-            photon_QGP_2_to_2->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                muB_local, volume, QGP_fraction);
-            photon_QGP_collinear->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                muB_local, volume, QGP_fraction);
-            dilepton_QGPLO->calThermalDileptonemission_3d(
-                dilepton_Eq_localrest_Tb, temp_local, muB_local, volume,
-                QGP_fraction);
-            dilepton_QGPNLO->calThermalDileptonemission_3d(
-                dilepton_Eq_localrest_Tb, temp_local, muB_local, volume,
-                QGP_fraction);
-            if (differential_flag == 1 || differential_flag >= 10) {
-                photon_QGP_2_to_2->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                    muB_local, tau_local, volume, QGP_fraction);
-                photon_QGP_collinear->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                    muB_local, tau_local, volume, QGP_fraction);
-            }
-            if (differential_flag == 2 || differential_flag >= 10) {
-                photon_QGP_2_to_2->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                    muB_local, x_local, tau_local, volume, QGP_fraction);
-                photon_QGP_collinear->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                    muB_local, x_local, tau_local, volume, QGP_fraction);
-            }
-        } else if (temp_local > T_sw_low) {  // QGP and HG emission
-            double QGP_fraction =
-                ((temp_local - T_sw_low) / (T_sw_high - T_sw_low));
-            double HG_fraction = 1. - QGP_fraction;
-            photon_QGP_2_to_2->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                muB_local, volume, QGP_fraction);
-            photon_QGP_collinear->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                muB_local, volume, QGP_fraction);
-            dilepton_QGPLO->calThermalDileptonemission_3d(
-                dilepton_Eq_localrest_Tb, temp_local, muB_local, volume,
-                QGP_fraction);
-            dilepton_QGPNLO->calThermalDileptonemission_3d(
-                dilepton_Eq_localrest_Tb, temp_local, muB_local, volume,
-                QGP_fraction);
-            photon_HG_meson->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, HG_fraction);
-            photon_HG_omega->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, HG_fraction);
-            photon_HG_rho_spectralfun->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, HG_fraction);
-            photon_HG_pipiBremsstrahlung->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, HG_fraction);
-            if (differential_flag == 1 || differential_flag >= 10) {
-                photon_QGP_2_to_2->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                    muB_local, tau_local, volume, QGP_fraction);
-                photon_QGP_collinear->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                    muB_local, tau_local, volume, QGP_fraction);
-                photon_HG_meson->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, tau_local, volume, HG_fraction);
-                photon_HG_omega->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, tau_local, volume, HG_fraction);
-                photon_HG_rho_spectralfun->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, tau_local, volume, HG_fraction);
-                photon_HG_pipiBremsstrahlung->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, tau_local, volume, HG_fraction);
-            }
-            if (differential_flag == 2 || differential_flag >= 10) {
-                photon_QGP_2_to_2->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                    muB_local, x_local, tau_local, volume, QGP_fraction);
-                photon_QGP_collinear->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
-                    muB_local, x_local, tau_local, volume, QGP_fraction);
-                photon_HG_meson->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, x_local, tau_local, volume, HG_fraction);
-                photon_HG_omega->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, x_local, tau_local, volume, HG_fraction);
-                photon_HG_rho_spectralfun
-                    ->calThermalPhotonemissiondxperpdtau_3d(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                        muB_local, x_local, tau_local, volume, HG_fraction);
-                photon_HG_pipiBremsstrahlung
-                    ->calThermalPhotonemissiondxperpdtau_3d(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                        muB_local, x_local, tau_local, volume, HG_fraction);
-            }
-            if (calHGIdFlag == 1) {
-                photon_pirho->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_KstarK->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_piK->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_piKstar->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_pipi->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_rhoK->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_rho->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_pirho_omegat->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-            }
-        } else {  // hadronic emission
-            double HG_fraction = 1.0;
-            photon_HG_meson->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, HG_fraction);
-            photon_HG_omega->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, HG_fraction);
-            photon_HG_rho_spectralfun->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, HG_fraction);
-            photon_HG_pipiBremsstrahlung->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, HG_fraction);
-            if (differential_flag == 1 || differential_flag >= 10) {
-                photon_HG_meson->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, tau_local, volume, HG_fraction);
-                photon_HG_omega->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, tau_local, volume, HG_fraction);
-                photon_HG_rho_spectralfun->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, tau_local, volume, HG_fraction);
-                photon_HG_pipiBremsstrahlung->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, tau_local, volume, HG_fraction);
-            }
-            if (differential_flag == 2 || differential_flag >= 10) {
-                photon_HG_meson->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, x_local, tau_local, volume, HG_fraction);
-                photon_HG_omega->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, x_local, tau_local, volume, HG_fraction);
-                photon_HG_rho_spectralfun
-                    ->calThermalPhotonemissiondxperpdtau_3d(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                        muB_local, x_local, tau_local, volume, HG_fraction);
-                photon_HG_pipiBremsstrahlung
-                    ->calThermalPhotonemissiondxperpdtau_3d(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                        muB_local, x_local, tau_local, volume, HG_fraction);
-            }
-            if (calHGIdFlag == 1) {
-                photon_pirho->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_KstarK->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_piK->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_piKstar->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_pipi->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_rhoK->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_rho->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-                photon_pirho_omegat->calThermalPhotonemission_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
-                    muB_local, volume, HG_fraction);
-            }
-        }
+        accumulateCell(temp_local, muB_local, tau_local, x_local, volume);
     }
 }
 
-void PhotonEmission::calPhoton_total_SpMatrix() {
-    for (int k = 0; k < nrapidity; k++) {
-        for (int l = 0; l < np; l++) {
-            for (int m = 0; m < nphi; m++) {
-                dNd2pTdphidy_eq[l][m][k] =
-                    (photon_QGP_2_to_2->getPhotonSpMatrix_eq(l, m, k)
-                     + photon_QGP_collinear->getPhotonSpMatrix_eq(l, m, k)
-                     + photon_HG_meson->getPhotonSpMatrix_eq(l, m, k)
-                     + photon_HG_omega->getPhotonSpMatrix_eq(l, m, k)
-                     + photon_HG_rho_spectralfun->getPhotonSpMatrix_eq(l, m, k)
-                     + photon_HG_pipiBremsstrahlung->getPhotonSpMatrix_eq(
-                         l, m, k));
-
-                dNd2pTdphidy[l][m][k] =
-                    (photon_QGP_2_to_2->getPhotonSpMatrix_tot(l, m, k)
-                     + photon_QGP_collinear->getPhotonSpMatrix_tot(l, m, k)
-                     + photon_HG_meson->getPhotonSpMatrix_tot(l, m, k)
-                     + photon_HG_omega->getPhotonSpMatrix_tot(l, m, k)
-                     + photon_HG_rho_spectralfun->getPhotonSpMatrix_tot(l, m, k)
-                     + photon_HG_pipiBremsstrahlung->getPhotonSpMatrix_tot(
-                         l, m, k));
-            }
+void PhotonEmission::accumulateCell(
+    double temperature, double muB, double tau, double x,
+    const std::vector<double> &volume) {
+    double qgp_fraction = 0.;
+    if (temperature > T_sw_high) {
+        qgp_fraction = 1.;
+    } else if (temperature > T_sw_low) {
+        qgp_fraction = (temperature - T_sw_low) / (T_sw_high - T_sw_low);
+    }
+    if (qgp_fraction > 0.) {
+        for (auto *channel : qgp_channels) {
+            channel->accumulateCell(
+                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temperature, muB,
+                volume, qgp_fraction, tau, x, cell_rates);
         }
+        dilepton_QGPLO->accumulateCell(
+            dilepton_Eq_localrest_Tb, temperature, muB, volume, qgp_fraction,
+            cell_rates);
+        dilepton_QGPNLO->accumulateCell(
+            dilepton_Eq_localrest_Tb, temperature, muB, volume, qgp_fraction,
+            cell_rates);
     }
-}
-
-void PhotonEmission::calPhoton_SpvnpT_individualchannel() {
-    photon_QGP_2_to_2->calPhoton_SpvnpT_shell();
-    photon_QGP_collinear->calPhoton_SpvnpT_shell();
-    dilepton_QGPLO->calPhoton_SpvnpT_shell();
-    dilepton_QGPNLO->calPhoton_SpvnpT_shell();
-    photon_HG_meson->calPhoton_SpvnpT_shell();
-    photon_HG_omega->calPhoton_SpvnpT_shell();
-    photon_HG_rho_spectralfun->calPhoton_SpvnpT_shell();
-    photon_HG_pipiBremsstrahlung->calPhoton_SpvnpT_shell();
-    if (differential_flag == 1 || differential_flag >= 10) {
-        photon_QGP_2_to_2->calPhoton_SpvnpT_dTdtau();
-        photon_QGP_collinear->calPhoton_SpvnpT_dTdtau();
-        photon_HG_meson->calPhoton_SpvnpT_dTdtau();
-        photon_HG_omega->calPhoton_SpvnpT_dTdtau();
-        photon_HG_rho_spectralfun->calPhoton_SpvnpT_dTdtau();
-        photon_HG_pipiBremsstrahlung->calPhoton_SpvnpT_dTdtau();
-    }
-    if (differential_flag == 2 || differential_flag >= 10) {
-        photon_QGP_2_to_2->calPhoton_SpvnpT_dxperpdtau();
-        photon_QGP_collinear->calPhoton_SpvnpT_dxperpdtau();
-        photon_HG_meson->calPhoton_SpvnpT_dxperpdtau();
-        photon_HG_omega->calPhoton_SpvnpT_dxperpdtau();
-        photon_HG_rho_spectralfun->calPhoton_SpvnpT_dxperpdtau();
-        photon_HG_pipiBremsstrahlung->calPhoton_SpvnpT_dxperpdtau();
-    }
-    if (calHGIdFlag == 1) {
-        photon_pirho->calPhoton_SpvnpT_shell();
-        photon_KstarK->calPhoton_SpvnpT_shell();
-        photon_piK->calPhoton_SpvnpT_shell();
-        photon_piKstar->calPhoton_SpvnpT_shell();
-        photon_pipi->calPhoton_SpvnpT_shell();
-        photon_rhoK->calPhoton_SpvnpT_shell();
-        photon_rho->calPhoton_SpvnpT_shell();
-        photon_pirho_omegat->calPhoton_SpvnpT_shell();
+    const double hadron_fraction = 1. - qgp_fraction;
+    if (hadron_fraction > 0.) {
+        for (auto *channel : hadron_channels) {
+            channel->accumulateCell(
+                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temperature, muB,
+                volume, hadron_fraction, tau, x, cell_rates);
+        }
+        for (auto *channel : individual_hadrons) {
+            channel->accumulateCell(
+                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temperature, muB,
+                volume, hadron_fraction, tau, x, cell_rates);
+        }
     }
 }
 
 void PhotonEmission::outputPhotonSpvn() {
-    photon_QGP_2_to_2->outputPhoton_SpvnpT_shell(output_path);
-    photon_QGP_collinear->outputPhoton_SpvnpT_shell(output_path);
+    auto total = photon_QGP_2_to_2->getSpectrum();
+    total.clear();
+    for (const auto *channel : qgp_channels) {
+        channel->outputPhoton_SpvnpT_shell(output_path);
+        total.add(channel->getSpectrum());
+    }
+    for (const auto *channel : hadron_channels) {
+        channel->outputPhoton_SpvnpT_shell(output_path);
+        total.add(channel->getSpectrum());
+    }
+    for (const auto *channel : individual_hadrons) {
+        channel->outputPhoton_SpvnpT_shell(output_path);
+    }
     dilepton_QGPLO->outputPhoton_SpvnpT_shell(output_path);
     dilepton_QGPNLO->outputPhoton_SpvnpT_shell(output_path);
-    photon_HG_meson->outputPhoton_SpvnpT_shell(output_path);
-    photon_HG_omega->outputPhoton_SpvnpT_shell(output_path);
-    photon_HG_rho_spectralfun->outputPhoton_SpvnpT_shell(output_path);
-    photon_HG_pipiBremsstrahlung->outputPhoton_SpvnpT_shell(output_path);
-    if (differential_flag == 1 || differential_flag >= 10) {
-        photon_QGP_2_to_2->outputPhoton_SpvnpTdTdtau(output_path);
-        photon_QGP_collinear->outputPhoton_SpvnpTdTdtau(output_path);
-        photon_QGP_2_to_2->output_photon_spectra_dTdtau(output_path);
-        photon_QGP_collinear->output_photon_spectra_dTdtau(output_path);
-        photon_HG_meson->outputPhoton_SpvnpTdTdtau(output_path);
-        photon_HG_meson->output_photon_spectra_dTdtau(output_path);
-        photon_HG_omega->outputPhoton_SpvnpTdTdtau(output_path);
-        photon_HG_omega->output_photon_spectra_dTdtau(output_path);
-        photon_HG_rho_spectralfun->outputPhoton_SpvnpTdTdtau(output_path);
-        photon_HG_rho_spectralfun->output_photon_spectra_dTdtau(output_path);
-        photon_HG_pipiBremsstrahlung->outputPhoton_SpvnpTdTdtau(output_path);
-        photon_HG_pipiBremsstrahlung->output_photon_spectra_dTdtau(output_path);
-    }
-    if (differential_flag == 2 || differential_flag >= 10) {
-        photon_QGP_2_to_2->outputPhoton_SpvnpTdxperpdtau(output_path);
-        photon_QGP_collinear->outputPhoton_SpvnpTdxperpdtau(output_path);
-        photon_HG_meson->outputPhoton_SpvnpTdxperpdtau(output_path);
-        photon_HG_omega->outputPhoton_SpvnpTdxperpdtau(output_path);
-        photon_HG_rho_spectralfun->outputPhoton_SpvnpTdxperpdtau(output_path);
-        photon_HG_pipiBremsstrahlung->outputPhoton_SpvnpTdxperpdtau(
-            output_path);
-    }
-    if (calHGIdFlag == 1) {
-        photon_pirho->outputPhoton_SpvnpT_shell(output_path);
-        photon_KstarK->outputPhoton_SpvnpT_shell(output_path);
-        photon_piK->outputPhoton_SpvnpT_shell(output_path);
-        photon_piKstar->outputPhoton_SpvnpT_shell(output_path);
-        photon_pipi->outputPhoton_SpvnpT_shell(output_path);
-        photon_rhoK->outputPhoton_SpvnpT_shell(output_path);
-        photon_rho->outputPhoton_SpvnpT_shell(output_path);
-        photon_pirho_omegat->outputPhoton_SpvnpT_shell(output_path);
-    }
-
-    outputPhoton_total_SpvnpT("photon_total");
-}
-
-void PhotonEmission::calPhoton_total_Spvn() {
-    for (int i = 0; i < np; i++) {
-        double p = photon_QGP_2_to_2->getPhotonp(i);
-        double pweight = photon_QGP_2_to_2->getPhoton_pweight(i);
-        for (int j = 0; j < nphi; j++) {
-            double phi = photon_QGP_2_to_2->getPhotonphi(j);
-            double phiweight = photon_QGP_2_to_2->getPhoton_phiweight(j);
-            for (int k = 0; k < nrapidity; k++) {
-                const double weight =
-                    phiweight * photon_QGP_2_to_2->get_midrapidity_weight(k);
-                if (weight == 0.) continue;
-                dNd2pT_eq[i] += dNd2pTdphidy_eq[i][j][k] * weight;
-                dNd2pT[i] += dNd2pTdphidy[i][j][k] * weight;
-                for (int order = 0; order < norder; order++) {
-                    vnpT_cos_eq[order][i] +=
-                        (dNd2pTdphidy_eq[i][j][k] * cos(order * phi) * weight);
-                    vnpT_cos[order][i] +=
-                        (dNd2pTdphidy[i][j][k] * cos(order * phi) * weight);
-                    vnpT_sin_eq[order][i] +=
-                        (dNd2pTdphidy_eq[i][j][k] * sin(order * phi) * weight);
-                    vnpT_sin[order][i] +=
-                        (dNd2pTdphidy[i][j][k] * sin(order * phi) * weight);
-                }
-            }
-        }
-        dNdy_eq += dNd2pT_eq[i] * p * pweight;
-        dNdy_tot += dNd2pT[i] * p * pweight;
-
-        for (int order = 0; order < norder; order++) {
-            vn_cos_eq[order] += vnpT_cos_eq[order][i] * p * pweight;
-            vn_sin_eq[order] += vnpT_sin_eq[order][i] * p * pweight;
-            vn_cos_tot[order] += vnpT_cos[order][i] * p * pweight;
-            vn_sin_tot[order] += vnpT_sin[order][i] * p * pweight;
-
-            vnpT_cos_eq[order][i] =
-                normalize_harmonic(vnpT_cos_eq[order][i], dNd2pT_eq[i]);
-            vnpT_cos[order][i] =
-                normalize_harmonic(vnpT_cos[order][i], dNd2pT[i]);
-            vnpT_sin_eq[order][i] =
-                normalize_harmonic(vnpT_sin_eq[order][i], dNd2pT_eq[i]);
-            vnpT_sin[order][i] =
-                normalize_harmonic(vnpT_sin[order][i], dNd2pT[i]);
-        }
-        dNd2pT_eq[i] = dNd2pT_eq[i] / (2 * M_PI);
-        dNd2pT[i] = dNd2pT[i] / (2 * M_PI);
-    }
-    for (int order = 1; order < norder; order++) {
-        vn_cos_eq[order] = normalize_harmonic(vn_cos_eq[order], dNdy_eq);
-        vn_sin_eq[order] = normalize_harmonic(vn_sin_eq[order], dNdy_eq);
-        vn_cos_tot[order] = normalize_harmonic(vn_cos_tot[order], dNdy_tot);
-        vn_sin_tot[order] = normalize_harmonic(vn_sin_tot[order], dNdy_tot);
-    }
-}
-
-void PhotonEmission::outputPhoton_total_SpvnpT(string filename) {
-    ostringstream filename_stream_eq_SpMatrix;
-    ostringstream filename_stream_eq_Spvn;
-    ostringstream filename_stream_SpMatrix;
-    ostringstream filename_stream_Spvn;
-    ostringstream filename_stream_inte_eq_Spvn;
-    ostringstream filename_stream_inte_Spvn;
-
-    filename_stream_eq_SpMatrix << output_path << filename
-                                << "_eq_SpMatrix.dat";
-    filename_stream_eq_Spvn << output_path << filename << "_eq_Spvn.dat";
-    filename_stream_SpMatrix << output_path << filename << "_SpMatrix.dat";
-    filename_stream_Spvn << output_path << filename << "_Spvn.dat";
-    filename_stream_inte_eq_Spvn << output_path << filename
-                                 << "_eq_Spvn_inte.dat";
-    filename_stream_inte_Spvn << output_path << filename << "_Spvn_inte.dat";
-
-    ofstream fphoton_eq_SpMatrix(filename_stream_eq_SpMatrix.str().c_str());
-    ofstream fphoton_eq_Spvn(filename_stream_eq_Spvn.str().c_str());
-    ofstream fphotonSpMatrix(filename_stream_SpMatrix.str().c_str());
-    ofstream fphotonSpvn(filename_stream_Spvn.str().c_str());
-    ofstream fphotoninte_eq_Spvn(filename_stream_inte_eq_Spvn.str().c_str());
-    ofstream fphotoninteSpvn(filename_stream_inte_Spvn.str().c_str());
-
-    for (int i = 0; i < nphi; i++) {
-        double phi = photon_QGP_2_to_2->getPhotonphi(i);
-        fphoton_eq_SpMatrix << phi << "  ";
-        fphotonSpMatrix << phi << "  ";
-        for (int j = 0; j < np; j++) {
-            double temp_eq = 0.0;
-            double temp_tot = 0.0;
-            for (int k = 0; k < nrapidity; k++) {
-                const double weight =
-                    photon_QGP_2_to_2->get_midrapidity_weight(k);
-                if (weight == 0.) continue;
-                temp_eq += dNd2pTdphidy_eq[j][i][k] * weight;
-                temp_tot += dNd2pTdphidy[j][i][k] * weight;
-            }
-            fphoton_eq_SpMatrix << scientific << setprecision(6) << setw(16)
-                                << temp_eq << "  ";
-            fphotonSpMatrix << scientific << setprecision(6) << setw(16)
-                            << temp_tot << "  ";
-        }
-        fphoton_eq_SpMatrix << endl;
-        fphotonSpMatrix << endl;
-    }
-    for (int i = 0; i < np; i++) {
-        double pT = photon_QGP_2_to_2->getPhotonp(i);
-        fphoton_eq_Spvn << scientific << setprecision(6) << setw(16) << pT
-                        << "  " << dNd2pT_eq[i] << "  ";
-        fphotonSpvn << scientific << setprecision(6) << setw(16) << pT << "  "
-                    << dNd2pT[i] << "  ";
-        for (int order = 1; order < norder; order++) {
-            fphoton_eq_Spvn << scientific << setprecision(6) << setw(16)
-                            << vnpT_cos_eq[order][i] << "  "
-                            << vnpT_sin_eq[order][i] << "  "
-                            << sqrt(
-                                   pow(vnpT_cos_eq[order][i], 2)
-                                   + pow(vnpT_sin_eq[order][i], 2))
-                            << "  ";
-            fphotonSpvn
-                << scientific << setprecision(6) << setw(16)
-                << vnpT_cos[order][i] << "  " << vnpT_sin[order][i] << "  "
-                << sqrt(pow(vnpT_cos[order][i], 2) + pow(vnpT_sin[order][i], 2))
-                << "  ";
-        }
-        fphoton_eq_Spvn << endl;
-        fphotonSpvn << endl;
-    }
-
-    for (int order = 0; order < norder; order++) {
-        fphotoninte_eq_Spvn
-            << scientific << setprecision(6) << setw(16) << order << "   "
-            << vn_cos_eq[order] << "   " << vn_sin_eq[order] << "   "
-            << sqrt(pow(vn_cos_eq[order], 2) + pow(vn_sin_eq[order], 2))
-            << endl;
-        fphotoninteSpvn
-            << scientific << setprecision(6) << setw(16) << order << "   "
-            << vn_cos_tot[order] << "   " << vn_sin_tot[order] << "   "
-            << sqrt(pow(vn_cos_tot[order], 2) + pow(vn_sin_tot[order], 2))
-            << endl;
-    }
+    photon_QGP_2_to_2->outputTotalSpectrum(output_path, total);
 }

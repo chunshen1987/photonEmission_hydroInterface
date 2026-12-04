@@ -14,13 +14,11 @@ eta_i = 0.0                   # beginning of eta interval (nonnegative intervals
 eta_f = 3.0                   # end value of eta slice
 
 np = 20                       # number of points for photon momentum
-nphi = 40                     # number of points for angles of photons momenta
+nphi = 40                     # azimuthal quadrature points over [0, 2 pi]
 nrapidity = 1                 # number of points for photon rapidity
 
 photon_q_i = 0.2              # the smallest photon momentum to be calculated
 photon_q_f = 4.0              # the largest photon momentum to be calculated
-photon_phi_q_i = 0.0          # the smallest angle of photon momentum
-photon_phi_q_f = 6.2831853    # the largest angle of photon momentum
 photon_y_i = 0.0              # the smallest photon rapidity
 photon_y_f = 0.0              # the largest photon rapidity
 

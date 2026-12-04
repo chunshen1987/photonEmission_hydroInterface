@@ -8,6 +8,7 @@
 
 #include "Arsenal.h"
 #include "ParameterReader.h"
+#include "SpectrumMoments.h"
 #include "Table2D.h"
 
 class ThermalDilepton {
@@ -30,24 +31,20 @@ class ThermalDilepton {
 
     double alphaS_;
 
-    // photon spectra parameters
+    enum Polarization {
+        Unpolarized,
+        Transverse,
+        Longitudinal,
+        PolarizationCount
+    };
+
     std::string emissionProcess_name;
-    double *p, *p_weight;
-    double *phi, *phi_weight;
-    std::vector<double> y;
-    std::vector<double> theta;
-    std::vector<double> MInv_;
-
-    double ****dNpTdpTdphidydM_eq;
-    double ****dNpTdpTdphidydM_eqT;
-    double ****dNpTdpTdphidydM_eqL;
-
-    double **vnMInv_cos_eq, **vnMInv_sin_eq;
-    double **vnMInv_cos_eqT, **vnMInv_sin_eqT;
-    double **vnMInv_cos_eqL, **vnMInv_sin_eqL;
-    double ***vnMInvpT_cos_eq, ***vnMInvpT_sin_eq;
-    double ***vnMInvpT_cos_eqT, ***vnMInvpT_sin_eqT;
-    double ***vnMInvpT_cos_eqL, ***vnMInvpT_sin_eqL;
+    std::vector<double> p, p_weight, y, theta, MInv_;
+    AzimuthalQuadrature azimuth;
+    SpectrumMoments<PolarizationCount> spectra;
+    void outputSpectrum(
+        const std::string &path, const std::string &label,
+        Polarization polarization) const;
 
   protected:
     static bool rho_LO_small_k(
@@ -68,8 +65,8 @@ class ThermalDilepton {
 
     double getPhotonp(int i) { return (p[i]); }
     double getPhoton_pweight(int i) { return (p_weight[i]); }
-    double getPhotonphi(int i) { return (phi[i]); }
-    double getPhoton_phiweight(int i) { return (phi_weight[i]); }
+    double getPhotonphi(int i) { return azimuth.angle(i); }
+    double getPhoton_phiweight(int i) { return azimuth.weight(i); }
     double getPhotontheta(int i) { return (theta[i]); }
     double getDileptonRapidity(int i) { return (y[i]); }
 
@@ -102,22 +99,11 @@ class ThermalDilepton {
         std::vector<double> &Eq, const double T, const double muB,
         std::vector<double> &eqrate_ptr, std::vector<double> &eqrateT_ptr,
         std::vector<double> &eqrateL_ptr);
-    void calThermalDileptonemission(
-        std::vector<double> &Eq, int Tb_length, double T,
-        std::vector<double> &volume, double fraction, double muB = 0.);
-    void calThermalDileptonemission_3d(
-        std::vector<double> &Eq, double T, double muB, double volume,
-        double fraction);
-
-    void calPhoton_SpvnpT(
-        double ****dNpTdpTdphidydM, double ***vnMInvpT_cos,
-        double ***vnMInvpT_sin, double **vnMInv_cos, double **vnMInv_sin);
-    void calPhoton_SpvnpT_shell();
-    void outputPhoton_SpvnpT(
-        std::string path, std::string type_str, double ****dNpTdpTdphidydM,
-        double ***vnMInvpT_cos, double ***vnMInvpT_sin, double **vnMInv_cos,
-        double **vnMInv_sin);
-    void outputPhoton_SpvnpT_shell(std::string path);
+    void accumulateCell(
+        std::vector<double> &energy, double temperature, double muB,
+        const std::vector<double> &volume, double fraction,
+        CellRateBuffer &rates);
+    void outputPhoton_SpvnpT_shell(const std::string &path) const;
 };
 
 #endif  // SRC_THERMALDILEPTON_H

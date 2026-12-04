@@ -11,6 +11,7 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include "Arsenal.h"
@@ -20,12 +21,6 @@
 #include "gauss_quadrature.h"
 
 using namespace std;
-using ARSENAL::createA2DMatrix;
-using ARSENAL::createA3DMatrix;
-using ARSENAL::createA4DMatrix;
-using ARSENAL::deleteA2DMatrix;
-using ARSENAL::deleteA3DMatrix;
-using ARSENAL::deleteA4DMatrix;
 
 using PhysConsts::MElectron;
 using PhysConsts::MMuon;
@@ -58,23 +53,16 @@ ThermalDilepton::ThermalDilepton(
     // initial variables for photon spectra
     double p_i = paraRdr->getVal("photon_q_i");
     double p_f = paraRdr->getVal("photon_q_f");
-    // use the same azimuthal grid as the photons: PhotonEmission fills the
-    // dilepton momenta from the photon phi grid
-    double phi_i = paraRdr->getVal("photon_phi_q_i");
-    double phi_f = paraRdr->getVal("photon_phi_q_f");
     double y_i = paraRdr->getVal("dilepton_y_i");
     double y_f = paraRdr->getVal("dilepton_y_f");
     dy = (y_f - y_i) / nrapidity;
     double m_i = paraRdr->getVal("dilepton_mass_i");
     double m_f = paraRdr->getVal("dilepton_mass_f");
 
-    p = new double[np];
-    p_weight = new double[np];
-    phi = new double[nphi];
-    phi_weight = new double[nphi];
-
-    gauss_quadrature(np, 1, 0.0, 0.0, p_i, p_f, p, p_weight);
-    gauss_quadrature(nphi, 1, 0.0, 0.0, phi_i, phi_f, phi, phi_weight);
+    p.resize(np);
+    p_weight.resize(np);
+    gauss_quadrature(np, 1, 0., 0., p_i, p_f, p.data(), p_weight.data());
+    azimuth.reset(nphi, norder_);
 
     y.resize(nrapidity, 0);
     theta.resize(nrapidity, 0);
@@ -93,76 +81,10 @@ ThermalDilepton::ThermalDilepton(
         MInv_[i] = m_i + i * dMInv_;
     }
 
-    dNpTdpTdphidydM_eq = createA4DMatrix(nMInv_, np, nphi, nrapidity, 0.);
-    dNpTdpTdphidydM_eqT = createA4DMatrix(nMInv_, np, nphi, nrapidity, 0.);
-    dNpTdpTdphidydM_eqL = createA4DMatrix(nMInv_, np, nphi, nrapidity, 0.);
-
-    vnMInvpT_cos_eq = createA3DMatrix(norder_, nMInv_, np, 0.);
-    vnMInvpT_sin_eq = createA3DMatrix(norder_, nMInv_, np, 0.);
-    vnMInvpT_cos_eqT = createA3DMatrix(norder_, nMInv_, np, 0.);
-    vnMInvpT_sin_eqT = createA3DMatrix(norder_, nMInv_, np, 0.);
-    vnMInvpT_cos_eqL = createA3DMatrix(norder_, nMInv_, np, 0.);
-    vnMInvpT_sin_eqL = createA3DMatrix(norder_, nMInv_, np, 0.);
-
-    vnMInv_cos_eq = createA2DMatrix(norder_, nMInv_, 0.);
-    vnMInv_sin_eq = createA2DMatrix(norder_, nMInv_, 0.);
-    vnMInv_cos_eqT = createA2DMatrix(norder_, nMInv_, 0.);
-    vnMInv_sin_eqT = createA2DMatrix(norder_, nMInv_, 0.);
-    vnMInv_cos_eqL = createA2DMatrix(norder_, nMInv_, 0.);
-    vnMInv_sin_eqL = createA2DMatrix(norder_, nMInv_, 0.);
+    spectra.resize(static_cast<std::size_t>(nMInv_) * np, norder_);
 }
 
-ThermalDilepton::~ThermalDilepton() {
-    delete[] p;
-    delete[] p_weight;
-    delete[] phi;
-    delete[] phi_weight;
-
-    deleteA4DMatrix(dNpTdpTdphidydM_eq, nMInv_, np, nphi);
-    deleteA4DMatrix(dNpTdpTdphidydM_eqT, nMInv_, np, nphi);
-    deleteA4DMatrix(dNpTdpTdphidydM_eqL, nMInv_, np, nphi);
-    deleteA3DMatrix(vnMInvpT_cos_eq, norder_, nMInv_);
-    deleteA3DMatrix(vnMInvpT_sin_eq, norder_, nMInv_);
-    deleteA3DMatrix(vnMInvpT_cos_eqT, norder_, nMInv_);
-    deleteA3DMatrix(vnMInvpT_sin_eqT, norder_, nMInv_);
-    deleteA3DMatrix(vnMInvpT_cos_eqL, norder_, nMInv_);
-    deleteA3DMatrix(vnMInvpT_sin_eqL, norder_, nMInv_);
-    deleteA2DMatrix(vnMInv_cos_eq, norder_);
-    deleteA2DMatrix(vnMInv_sin_eq, norder_);
-    deleteA2DMatrix(vnMInv_cos_eqT, norder_);
-    deleteA2DMatrix(vnMInv_sin_eqT, norder_);
-    deleteA2DMatrix(vnMInv_cos_eqL, norder_);
-    deleteA2DMatrix(vnMInv_sin_eqL, norder_);
-}
-
-// void ThermalDilepton::checkAnalyticRates() {
-//     ofstream checkRates("checkPhotonRates.dat");
-//     double Emin = 0.05;
-//     double Tmin = 0.1;
-//     double dE = 0.05;
-//     double dT = 0.002;
-//     int nE = 80;
-//     int nT = 351;
-//     vector<double> Eq(nE, 0);
-//     for (int iE = 0; iE < nE; iE++) {
-//         Eq[iE] = Emin + iE * dE;
-//     }
-//     vector<double> eqrate(nE, 0);
-//     for (int iT = 0; iT < nT; iT++) {
-//         double T_local = Tmin + iT * dT;
-//         for (int iE = 0; iE < nE; iE++) {
-//             int iM = static_cast<int>(iE / npoints) % nMInv_;
-//             double MInv = MInv_[iM];
-//             analyticRates(T_local, 1.0, Eq[iE], eqrate[iE]);
-//         }
-//         for (const auto rate_i : eqrate) {
-//             checkRates << std::scientific << std::setprecision(6)
-//                        << std::setw(10) << rate_i << "  ";
-//         }
-//         checkRates << std::endl;
-//     }
-//     checkRates.close();
-// }
+ThermalDilepton::~ThermalDilepton() = default;
 
 bool ThermalDilepton::rho_LO_small_k(
     double o, double k, double mu, double &rT, double &rL) {
@@ -214,194 +136,89 @@ void ThermalDilepton::getEmissionRate(
     }
 }
 
-void ThermalDilepton::calThermalDileptonemission_3d(
-    vector<double> &Eq, double T, double muB, double volume, double fraction) {
-    const int Tb_length = Eq.size();
-    if (Tb_length != nMInv_ * nrapidity * nphi * np) {
-        std::cout << "The length of Eq array is not right! Please check!"
-                  << std::endl;
-        exit(1);
+void ThermalDilepton::accumulateCell(
+    vector<double> &energy, double temperature, double muB,
+    const vector<double> &volume, double fraction, CellRateBuffer &rates) {
+    if (energy.size() != volume.size() * nMInv_ * nrapidity * nphi * np) {
+        throw std::invalid_argument(
+            "Dilepton rate grid and cell volumes disagree.");
     }
-    const double volfrac = volume * fraction;
-    // photon emission equilibrium rate at local rest cell
-    vector<double> em_eqrate(Tb_length, 0);
-    vector<double> em_eqrateT(Tb_length, 0);
-    vector<double> em_eqrateL(Tb_length, 0);
 
-    getEmissionRate(Eq, T, muB, em_eqrate, em_eqrateT, em_eqrateL);
+    auto &total_rate = rates[Unpolarized];
+    auto &transverse_rate = rates[Transverse];
+    auto &longitudinal_rate = rates[Longitudinal];
+    total_rate.resize(energy.size());
+    transverse_rate.resize(energy.size());
+    longitudinal_rate.resize(energy.size());
+    getEmissionRate(
+        energy, temperature, muB, total_rate, transverse_rate,
+        longitudinal_rate);
 
-    int idx = 0;
-    for (int im = 0; im < nMInv_; im++) {
-        for (int k = 0; k < nrapidity; k++) {
-            for (int m = 0; m < nphi; m++) {
-                for (int l = 0; l < np; l++) {
-                    dNpTdpTdphidydM_eq[im][l][m][k] += em_eqrate[idx] * volfrac;
-                    dNpTdpTdphidydM_eqT[im][l][m][k] +=
-                        em_eqrateT[idx] * volfrac;
-                    dNpTdpTdphidydM_eqL[im][l][m][k] +=
-                        em_eqrateL[idx] * volfrac;
-                    idx++;
-                }
-            }
-        }
-    }
-}
-
-void ThermalDilepton::calThermalDileptonemission(
-    vector<double> &Eq, int Tb_length, double T, vector<double> &volume,
-    double fraction, double muB) {
-    // photon emission equilibrium rate at local rest cell
-    vector<double> em_eqrate(Tb_length, 0);
-    vector<double> em_eqrateT(Tb_length, 0);
-    vector<double> em_eqrateL(Tb_length, 0);
-
-    getEmissionRate(Eq, T, muB, em_eqrate, em_eqrateT, em_eqrateL);
-
-    int n_pt_point = nMInv_ * nrapidity * np * nphi;
-
-    double temp_eq_sum, temp_eq_sumT, temp_eq_sumL;
-    int idx = 0;
-    for (int im = 0; im < nMInv_; im++) {
-        for (int k = 0; k < nrapidity; k++) {
-            for (int m = 0; m < nphi; m++) {
-                for (int l = 0; l < np; l++) {
-                    temp_eq_sum = 0.0;
-                    temp_eq_sumT = 0.0;
-                    temp_eq_sumL = 0.0;
-                    for (int i = 0; i < static_cast<int>(volume.size()); i++) {
-                        // integrate over eta
-                        double local_eq = em_eqrate[idx + i * n_pt_point];
-                        temp_eq_sum += local_eq * volume[i] * fraction;
-
-                        double local_eqT = em_eqrateT[idx + i * n_pt_point];
-                        temp_eq_sumT += local_eqT * volume[i] * fraction;
-
-                        double local_eqL = em_eqrateL[idx + i * n_pt_point];
-                        temp_eq_sumL += local_eqL * volume[i] * fraction;
+    const auto rapidity_stride = static_cast<std::size_t>(nphi) * np;
+    const auto mass_stride = rapidity_stride * nrapidity;
+    const auto eta_stride = mass_stride * nMInv_;
+    for (int im = 0; im < nMInv_; ++im) {
+        for (int j = 0; j < nphi; ++j) {
+            for (int ip = 0; ip < np; ++ip) {
+                std::array<double, PolarizationCount> yields {};
+                std::size_t point = im * mass_stride + j * np + ip;
+                for (const double eta_volume : volume) {
+                    const double weight = fraction * eta_volume * dy;
+                    for (int iy = 0; iy < nrapidity; ++iy) {
+                        const auto index = point + iy * rapidity_stride;
+                        yields[Unpolarized] += weight * total_rate[index];
+                        yields[Transverse] += weight * transverse_rate[index];
+                        yields[Longitudinal] +=
+                            weight * longitudinal_rate[index];
                     }
-                    dNpTdpTdphidydM_eq[im][l][m][k] += temp_eq_sum;
-                    dNpTdpTdphidydM_eqT[im][l][m][k] += temp_eq_sumT;
-                    dNpTdpTdphidydM_eqL[im][l][m][k] += temp_eq_sumL;
-                    idx++;
+                    point += eta_stride;
+                }
+                azimuth.add(spectra, im * np + ip, j, yields);
+            }
+        }
+    }
+}
+
+void ThermalDilepton::outputSpectrum(
+    const string &path, const string &label, Polarization polarization) const {
+    const string prefix = path + emissionProcess_name + "_Spvn_" + label;
+    ofstream differential(prefix + "_MInvpTdiff.dat");
+    ofstream integrated(prefix + "_MInv.dat");
+    differential << scientific << setprecision(6);
+    integrated << scientific << setprecision(6);
+    constexpr double epsilon = 1e-15;
+
+    std::vector<FourierMoment> mass_moments(norder_);
+    for (int im = 0; im < nMInv_; ++im) {
+        std::fill(mass_moments.begin(), mass_moments.end(), FourierMoment {});
+        for (int ip = 0; ip < np; ++ip) {
+            const auto bin = im * np + ip;
+            const double yield = spectra.at(bin, 0)[polarization].cosine;
+            differential << setw(16) << MInv_[im] << "  " << p[ip] << "  "
+                         << yield / (2. * M_PI);
+            const double weight = p[ip] * p_weight[ip];
+            for (int n = 0; n < norder_; ++n) {
+                const auto &moment = spectra.at(bin, n)[polarization];
+                mass_moments[n].add(moment, weight);
+                if (n > 0) {
+                    const auto vn = moment.normalized(yield + epsilon);
+                    differential << "  " << vn.cosine << "  " << vn.sine;
                 }
             }
+            differential << '\n';
         }
+        integrated << setw(16) << MInv_[im] << "  " << mass_moments[0].cosine;
+        for (int n = 1; n < norder_; ++n) {
+            const auto vn =
+                mass_moments[n].normalized(mass_moments[0].cosine + epsilon);
+            integrated << "  " << vn.cosine << "  " << vn.sine;
+        }
+        integrated << '\n';
     }
 }
 
-void ThermalDilepton::calPhoton_SpvnpT(
-    double ****dNpTdpTdphidydM, double ***vnMInvpT_cos, double ***vnMInvpT_sin,
-    double **vnMInv_cos, double **vnMInv_sin) {
-    // calculate the photon spectra and differential vn
-    const double eps = 1e-15;
-    for (int im = 0; im < nMInv_; im++) {
-        for (int i = 0; i < np; i++) {
-            for (int k = 0; k < nrapidity; k++) {
-                for (int j = 0; j < nphi; j++) {
-                    double weight = phi_weight[j];
-                    for (int order = 0; order < norder_; order++) {
-                        double cos_tmp =
-                            (dNpTdpTdphidydM[im][i][j][k] * cos(order * phi[j])
-                             * weight);
-                        double sin_tmp =
-                            (dNpTdpTdphidydM[im][i][j][k] * sin(order * phi[j])
-                             * weight);
-                        // integrate over dilepton_y_i to dilpeton_y_f
-                        vnMInvpT_cos[order][im][i] += cos_tmp * dy;
-                        vnMInvpT_sin[order][im][i] += sin_tmp * dy;
-                    }
-                }
-            }
-            double p_weight_factor = p[i] * p_weight[i];
-            for (int order = 0; order < norder_; order++) {
-                vnMInv_cos[order][im] +=
-                    vnMInvpT_cos[order][im][i] * p_weight_factor;
-                vnMInv_sin[order][im] +=
-                    vnMInvpT_sin[order][im][i] * p_weight_factor;
-
-                // vn(pT)
-                if (order > 0) {
-                    vnMInvpT_cos[order][im][i] /=
-                        (vnMInvpT_cos[0][im][i] + eps);
-                    vnMInvpT_sin[order][im][i] /=
-                        (vnMInvpT_cos[0][im][i] + eps);
-                }
-            }
-            vnMInvpT_cos[0][im][i] /= (2 * M_PI);  // dN/(2pi pT dpT M dM)
-        }
-        for (int order = 1; order < norder_; order++) {
-            // vn
-            vnMInv_cos[order][im] /= (vnMInv_cos[0][im] + eps);
-            vnMInv_sin[order][im] /= (vnMInv_cos[0][im] + eps);
-            // vnMInv_cos[0][im] is dN/(M dM);
-        }
-    }
-}
-
-void ThermalDilepton::calPhoton_SpvnpT_shell() {
-    calPhoton_SpvnpT(
-        dNpTdpTdphidydM_eq, vnMInvpT_cos_eq, vnMInvpT_sin_eq, vnMInv_cos_eq,
-        vnMInv_sin_eq);
-    calPhoton_SpvnpT(
-        dNpTdpTdphidydM_eqT, vnMInvpT_cos_eqT, vnMInvpT_sin_eqT, vnMInv_cos_eqT,
-        vnMInv_sin_eqT);
-    calPhoton_SpvnpT(
-        dNpTdpTdphidydM_eqL, vnMInvpT_cos_eqL, vnMInvpT_sin_eqL, vnMInv_cos_eqL,
-        vnMInv_sin_eqL);
-}
-
-void ThermalDilepton::outputPhoton_SpvnpT(
-    string path, string type_str, double ****dNpTdpTdphidydM,
-    double ***vnMInvpT_cos, double ***vnMInvpT_sin, double **vnMInv_cos,
-    double **vnMInv_sin) {
-    ostringstream filename_stream_SpMatrix;
-    ostringstream filename_stream_Spvn;
-
-    filename_stream_SpMatrix << path << emissionProcess_name << "_Spvn_"
-                             << type_str << "_MInvpTdiff.dat";
-    filename_stream_Spvn << path << emissionProcess_name << "_Spvn_" << type_str
-                         << "_MInv.dat";
-
-    ofstream fphotonSpMatrix(filename_stream_SpMatrix.str().c_str());
-    ofstream fphotonSpvn(filename_stream_Spvn.str().c_str());
-
-    for (int im = 0; im < nMInv_; im++) {
-        for (int j = 0; j < np; j++) {
-            fphotonSpMatrix << scientific << setprecision(6) << setw(16)
-                            << MInv_[im] << "  " << p[j] << "  "
-                            << vnMInvpT_cos[0][im][j];  // dN/(2pi pT dpT M dM)
-            for (int order = 1; order < norder_; order++) {
-                fphotonSpMatrix << scientific << setprecision(6) << setw(16)
-                                << "  " << vnMInvpT_cos[order][im][j] << "  "
-                                << vnMInvpT_sin[order][im][j];
-            }
-            fphotonSpMatrix << endl;
-        }
-    }
-
-    for (int im = 0; im < nMInv_; im++) {
-        fphotonSpvn << scientific << setprecision(6) << setw(16) << MInv_[im]
-                    << "  " << vnMInv_cos[0][im];  // dN/(M dM)
-        for (int order = 1; order < norder_; order++) {
-            fphotonSpvn << scientific << setprecision(6) << setw(16) << "  "
-                        << vnMInv_cos[order][im] << "  "
-                        << vnMInv_sin[order][im];
-        }
-        fphotonSpvn << endl;
-    }
-
-    fphotonSpMatrix.close();
-    fphotonSpvn.close();
-}
-
-void ThermalDilepton::outputPhoton_SpvnpT_shell(string path) {
-    outputPhoton_SpvnpT(
-        path, "eq", dNpTdpTdphidydM_eq, vnMInvpT_cos_eq, vnMInvpT_sin_eq,
-        vnMInv_cos_eq, vnMInv_sin_eq);
-    outputPhoton_SpvnpT(
-        path, "eqT", dNpTdpTdphidydM_eqT, vnMInvpT_cos_eqT, vnMInvpT_sin_eqT,
-        vnMInv_cos_eqT, vnMInv_sin_eqT);
-    outputPhoton_SpvnpT(
-        path, "eqL", dNpTdpTdphidydM_eqL, vnMInvpT_cos_eqL, vnMInvpT_sin_eqL,
-        vnMInv_cos_eqL, vnMInv_sin_eqL);
+void ThermalDilepton::outputPhoton_SpvnpT_shell(const string &path) const {
+    outputSpectrum(path, "eq", Unpolarized);
+    outputSpectrum(path, "eqT", Transverse);
+    outputSpectrum(path, "eqL", Longitudinal);
 }

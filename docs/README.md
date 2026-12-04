@@ -1,5 +1,8 @@
 # Investigation reports
 
+- [Azimuth-integrated spectra](2026-12-04-azimuth-integrated-spectra.md)
+  describes cell-wise Fourier accumulation and the numerical comparison with
+  the previous output workflow.
 - [MUSIC evolution reader cleanup](2026-12-04-music-reader-cleanup.md)
   records supported modes, binary header compatibility, and writer-to-reader checks.
 - [Second physics review](2026-12-04-second-physics-review.md) documents reproduced

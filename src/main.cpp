@@ -75,12 +75,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // sum up all channels and compute thermal photon spectra and vn
-    thermalPhotons.calPhoton_SpvnpT_individualchannel();
-    thermalPhotons.calPhoton_total_SpMatrix();
-    thermalPhotons.calPhoton_total_Spvn();
-
-    // output results
+    // Combine channel moments and write the integrated spectra and harmonics.
     thermalPhotons.outputPhotonSpvn();
 
     sw.toc();

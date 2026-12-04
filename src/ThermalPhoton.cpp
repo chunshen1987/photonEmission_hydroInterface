@@ -11,6 +11,7 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include "Arsenal.h"
@@ -20,11 +21,7 @@
 
 using namespace std;
 using ARSENAL::createA2DMatrix;
-using ARSENAL::createA3DMatrix;
-using ARSENAL::createA5DMatrix;
 using ARSENAL::deleteA2DMatrix;
-using ARSENAL::deleteA3DMatrix;
-using ARSENAL::deleteA5DMatrix;
 
 namespace {
 double restricted_total_rate(double eq, double shear, double bulk) {
@@ -34,7 +31,8 @@ double restricted_total_rate(double eq, double shear, double bulk) {
 }  // namespace
 
 ThermalPhoton::ThermalPhoton(
-    std::shared_ptr<ParameterReader> paraRdr_in, std::string emissionProcess) {
+    std::shared_ptr<ParameterReader> paraRdr_in, std::string emissionProcess,
+    bool differential) {
     paraRdr = paraRdr_in;
     emissionProcess_name = emissionProcess;
 
@@ -53,8 +51,6 @@ ThermalPhoton::ThermalPhoton(
     // initial variables for photon spectra
     double p_i = paraRdr->getVal("photon_q_i");
     double p_f = paraRdr->getVal("photon_q_f");
-    double phi_i = paraRdr->getVal("photon_phi_q_i");
-    double phi_f = paraRdr->getVal("photon_phi_q_f");
     double y_i = paraRdr->getVal("photon_y_i");
     double y_f = paraRdr->getVal("photon_y_f");
     if (nrapidity > 1) {
@@ -63,13 +59,10 @@ ThermalPhoton::ThermalPhoton(
         dy = 1.0;
     }
 
-    p = new double[np];
-    p_weight = new double[np];
-    phi = new double[nphi];
-    phi_weight = new double[nphi];
-
-    gauss_quadrature(np, 1, 0.0, 0.0, p_i, p_f, p, p_weight);
-    gauss_quadrature(nphi, 1, 0.0, 0.0, phi_i, phi_f, phi, phi_weight);
+    p.resize(np);
+    p_weight.resize(np);
+    gauss_quadrature(np, 1, 0., 0., p_i, p_f, p.data(), p_weight.data());
+    azimuth.reset(nphi, norder);
 
     y.resize(nrapidity, 0);
     theta.resize(nrapidity, 0);
@@ -96,133 +89,25 @@ ThermalPhoton::ThermalPhoton(
         }
     }
 
-    dNd2pTdphidy_eq = createA3DMatrix(np, nphi, nrapidity, 0.);
-    dNd2pTdphidy_vis = createA3DMatrix(np, nphi, nrapidity, 0.);
-    dNd2pTdphidy_vis_deltaf_restricted =
-        createA3DMatrix(np, nphi, nrapidity, 0.);
-    dNd2pTdphidy_bulkvis = createA3DMatrix(np, nphi, nrapidity, 0.);
-    dNd2pTdphidy_bulkvis_deltaf_restricted =
-        createA3DMatrix(np, nphi, nrapidity, 0.);
-    dNd2pTdphidy_tot = createA3DMatrix(np, nphi, nrapidity, 0.);
+    const auto bins = static_cast<std::size_t>(np) * nrapidity;
+    spectra.resize(bins, norder);
 
-    vnypT_cos_eq = createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_sin_eq = createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_cos_vis = createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_sin_vis = createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_cos_vis_deltaf_restricted =
-        createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_sin_vis_deltaf_restricted =
-        createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_cos_bulkvis = createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_sin_bulkvis = createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_cos_bulkvis_deltaf_restricted =
-        createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_sin_bulkvis_deltaf_restricted =
-        createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_cos_tot = createA3DMatrix(norder, np, nrapidity, 0.);
-    vnypT_sin_tot = createA3DMatrix(norder, np, nrapidity, 0.);
-
-    vnpT_cos_eq = createA2DMatrix(norder, np, 0.);
-    vnpT_sin_eq = createA2DMatrix(norder, np, 0.);
-    vnpT_cos_vis = createA2DMatrix(norder, np, 0.);
-    vnpT_sin_vis = createA2DMatrix(norder, np, 0.);
-    vnpT_cos_vis_deltaf_restricted = createA2DMatrix(norder, np, 0.);
-    vnpT_sin_vis_deltaf_restricted = createA2DMatrix(norder, np, 0.);
-    vnpT_cos_bulkvis = createA2DMatrix(norder, np, 0.);
-    vnpT_sin_bulkvis = createA2DMatrix(norder, np, 0.);
-    vnpT_cos_bulkvis_deltaf_restricted = createA2DMatrix(norder, np, 0.);
-    vnpT_sin_bulkvis_deltaf_restricted = createA2DMatrix(norder, np, 0.);
-    vnpT_cos_tot = createA2DMatrix(norder, np, 0.);
-    vnpT_sin_tot = createA2DMatrix(norder, np, 0.);
-
-    vn_cos_eq.resize(norder, 0.);
-    vn_sin_eq.resize(norder, 0.);
-    vn_cos_vis.resize(norder, 0.);
-    vn_sin_vis.resize(norder, 0.);
-    vn_cos_vis_deltaf_restricted.resize(norder, 0.);
-    vn_sin_vis_deltaf_restricted.resize(norder, 0.);
-    vn_cos_bulkvis.resize(norder, 0.);
-    vn_sin_bulkvis.resize(norder, 0.);
-    vn_cos_bulkvis_deltaf_restricted.resize(norder, 0.);
-    vn_sin_bulkvis_deltaf_restricted.resize(norder, 0.);
-    vn_cos_tot.resize(norder, 0.);
-    vn_sin_tot.resize(norder, 0.);
-
-    int diff_flag = paraRdr->getVal("differential_flag");
-
-    if (diff_flag == 1 or diff_flag >= 10) {
-        nTcut = paraRdr->getVal("nTcut");
-        nTaucut = paraRdr->getVal("nTaucut");
-
-        Tcut_high = paraRdr->getVal("T_cuthigh");
-        Tcut_low = paraRdr->getVal("T_cutlow");
-        Taucut_high = paraRdr->getVal("tau_end");
-        Taucut_low = paraRdr->getVal("tau_start");
-
-        dNd2pTdphidydTdtau_eq =
-            createA5DMatrix(nTcut, nTaucut, np, nphi, nrapidity, 0.);
-        dNd2pTdphidydTdtau_vis =
-            createA5DMatrix(nTcut, nTaucut, np, nphi, nrapidity, 0.);
-        dNd2pTdphidydTdtau_bulkvis =
-            createA5DMatrix(nTcut, nTaucut, np, nphi, nrapidity, 0.);
-        dNd2pTdphidydTdtau_tot =
-            createA5DMatrix(nTcut, nTaucut, np, nphi, nrapidity, 0.);
-
-        dNdydTdtau_eq = createA2DMatrix(nTcut, nTaucut, 0.);
-        dNdydTdtau_vis = createA2DMatrix(nTcut, nTaucut, 0.);
-        dNdydTdtau_bulkvis = createA2DMatrix(nTcut, nTaucut, 0.);
-        dNdydTdtau_tot = createA2DMatrix(nTcut, nTaucut, 0.);
-
-        vndTdtau_cos_eq = createA3DMatrix(nTcut, nTaucut, norder, 0.);
-        vndTdtau_sin_eq = createA3DMatrix(nTcut, nTaucut, norder, 0.);
-        vndTdtau_cos_vis = createA3DMatrix(nTcut, nTaucut, norder, 0.);
-        vndTdtau_sin_vis = createA3DMatrix(nTcut, nTaucut, norder, 0.);
-        vndTdtau_cos_bulkvis = createA3DMatrix(nTcut, nTaucut, norder, 0.);
-        vndTdtau_sin_bulkvis = createA3DMatrix(nTcut, nTaucut, norder, 0.);
-        vndTdtau_cos_tot = createA3DMatrix(nTcut, nTaucut, norder, 0.);
-        vndTdtau_sin_tot = createA3DMatrix(nTcut, nTaucut, norder, 0.);
+    const int flag = differential ? paraRdr->getVal("differential_flag") : 0;
+    if (flag == 1 || flag >= 10) {
+        temperature_tau.configure(
+            paraRdr->getVal("nTcut"), paraRdr->getVal("nTaucut"),
+            paraRdr->getVal("T_cutlow"), paraRdr->getVal("T_cuthigh"),
+            paraRdr->getVal("tau_start"), paraRdr->getVal("tau_end"), norder,
+            np);
     }
-
-    if (diff_flag == 2 or diff_flag >= 10) {
-        n_xperp_cut = paraRdr->getVal("n_xperp_cut");
-        n_tau_cut_xtau = paraRdr->getVal("nTaucut");
-
-        xperp_high = paraRdr->getVal("xperp_cuthigh");
-        xperp_low = paraRdr->getVal("xperp_cutlow");
-        tau_cut_high = paraRdr->getVal("tau_end");
-        tau_cut_low = paraRdr->getVal("tau_start");
-
-        dNd2pTdphidydxperpdtau_eq = createA5DMatrix(
-            n_xperp_cut, n_tau_cut_xtau, np, nphi, nrapidity, 0.);
-        dNd2pTdphidydxperpdtau_vis = createA5DMatrix(
-            n_xperp_cut, n_tau_cut_xtau, np, nphi, nrapidity, 0.);
-        dNd2pTdphidydxperpdtau_bulkvis = createA5DMatrix(
-            n_xperp_cut, n_tau_cut_xtau, np, nphi, nrapidity, 0.);
-        dNd2pTdphidydxperpdtau_tot = createA5DMatrix(
-            n_xperp_cut, n_tau_cut_xtau, np, nphi, nrapidity, 0.);
-
-        dNdydxperpdtau_eq = createA2DMatrix(n_xperp_cut, n_tau_cut_xtau, 0.);
-        dNdydxperpdtau_vis = createA2DMatrix(n_xperp_cut, n_tau_cut_xtau, 0.);
-        dNdydxperpdtau_bulkvis =
-            createA2DMatrix(n_xperp_cut, n_tau_cut_xtau, 0.);
-        dNdydxperpdtau_tot = createA2DMatrix(n_xperp_cut, n_tau_cut_xtau, 0.);
-
-        vndxperpdtau_cos_eq =
-            createA3DMatrix(n_xperp_cut, n_tau_cut_xtau, norder, 0.);
-        vndxperpdtau_sin_eq =
-            createA3DMatrix(n_xperp_cut, n_tau_cut_xtau, norder, 0.);
-        vndxperpdtau_cos_vis =
-            createA3DMatrix(n_xperp_cut, n_tau_cut_xtau, norder, 0.);
-        vndxperpdtau_sin_vis =
-            createA3DMatrix(n_xperp_cut, n_tau_cut_xtau, norder, 0.);
-        vndxperpdtau_cos_bulkvis =
-            createA3DMatrix(n_xperp_cut, n_tau_cut_xtau, norder, 0.);
-        vndxperpdtau_sin_bulkvis =
-            createA3DMatrix(n_xperp_cut, n_tau_cut_xtau, norder, 0.);
-        vndxperpdtau_cos_tot =
-            createA3DMatrix(n_xperp_cut, n_tau_cut_xtau, norder, 0.);
-        vndxperpdtau_sin_tot =
-            createA3DMatrix(n_xperp_cut, n_tau_cut_xtau, norder, 0.);
+    if (flag == 2 || flag >= 10) {
+        x_tau.configure(
+            paraRdr->getVal("n_xperp_cut"), paraRdr->getVal("nTaucut"),
+            paraRdr->getVal("xperp_cutlow"), paraRdr->getVal("xperp_cuthigh"),
+            paraRdr->getVal("tau_start"), paraRdr->getVal("tau_end"), norder);
+    }
+    if (temperature_tau.count > 0 || x_tau.count > 0) {
+        cell_spectra.resize(bins, norder);
     }
 }
 
@@ -236,92 +121,6 @@ ThermalPhoton::~ThermalPhoton() {
         if (bBulkVisCorr_) {
             deleteA2DMatrix(Emission_bulkvis_rateTb_ptr, TbsizeX);
         }
-    }
-
-    delete[] p;
-    delete[] p_weight;
-    delete[] phi;
-    delete[] phi_weight;
-
-    deleteA3DMatrix(dNd2pTdphidy_eq, np, nphi);
-    deleteA3DMatrix(dNd2pTdphidy_vis, np, nphi);
-    deleteA3DMatrix(dNd2pTdphidy_vis_deltaf_restricted, np, nphi);
-    deleteA3DMatrix(dNd2pTdphidy_bulkvis, np, nphi);
-    deleteA3DMatrix(dNd2pTdphidy_bulkvis_deltaf_restricted, np, nphi);
-    deleteA3DMatrix(dNd2pTdphidy_tot, np, nphi);
-
-    deleteA2DMatrix(vnpT_cos_eq, norder);
-    deleteA2DMatrix(vnpT_sin_eq, norder);
-    deleteA2DMatrix(vnpT_cos_vis, norder);
-    deleteA2DMatrix(vnpT_sin_vis, norder);
-    deleteA2DMatrix(vnpT_cos_vis_deltaf_restricted, norder);
-    deleteA2DMatrix(vnpT_sin_vis_deltaf_restricted, norder);
-    deleteA2DMatrix(vnpT_cos_bulkvis, norder);
-    deleteA2DMatrix(vnpT_sin_bulkvis, norder);
-    deleteA2DMatrix(vnpT_cos_bulkvis_deltaf_restricted, norder);
-    deleteA2DMatrix(vnpT_sin_bulkvis_deltaf_restricted, norder);
-    deleteA2DMatrix(vnpT_cos_tot, norder);
-    deleteA2DMatrix(vnpT_sin_tot, norder);
-
-    deleteA3DMatrix(vnypT_cos_eq, norder, np);
-    deleteA3DMatrix(vnypT_sin_eq, norder, np);
-    deleteA3DMatrix(vnypT_cos_vis, norder, np);
-    deleteA3DMatrix(vnypT_sin_vis, norder, np);
-    deleteA3DMatrix(vnypT_cos_vis_deltaf_restricted, norder, np);
-    deleteA3DMatrix(vnypT_sin_vis_deltaf_restricted, norder, np);
-    deleteA3DMatrix(vnypT_cos_bulkvis, norder, np);
-    deleteA3DMatrix(vnypT_sin_bulkvis, norder, np);
-    deleteA3DMatrix(vnypT_cos_bulkvis_deltaf_restricted, norder, np);
-    deleteA3DMatrix(vnypT_sin_bulkvis_deltaf_restricted, norder, np);
-    deleteA3DMatrix(vnypT_cos_tot, norder, np);
-    deleteA3DMatrix(vnypT_sin_tot, norder, np);
-
-    int diff_flag = paraRdr->getVal("differential_flag");
-    if (diff_flag == 1 or diff_flag >= 10) {
-        deleteA2DMatrix(dNdydTdtau_eq, nTcut);
-        deleteA2DMatrix(dNdydTdtau_vis, nTcut);
-        deleteA2DMatrix(dNdydTdtau_bulkvis, nTcut);
-        deleteA2DMatrix(dNdydTdtau_tot, nTcut);
-
-        deleteA3DMatrix(vndTdtau_cos_eq, nTcut, nTaucut);
-        deleteA3DMatrix(vndTdtau_sin_eq, nTcut, nTaucut);
-        deleteA3DMatrix(vndTdtau_cos_vis, nTcut, nTaucut);
-        deleteA3DMatrix(vndTdtau_sin_vis, nTcut, nTaucut);
-        deleteA3DMatrix(vndTdtau_cos_bulkvis, nTcut, nTaucut);
-        deleteA3DMatrix(vndTdtau_sin_bulkvis, nTcut, nTaucut);
-        deleteA3DMatrix(vndTdtau_cos_tot, nTcut, nTaucut);
-        deleteA3DMatrix(vndTdtau_sin_tot, nTcut, nTaucut);
-
-        deleteA5DMatrix(dNd2pTdphidydTdtau_eq, nTcut, nTaucut, np, nphi);
-        deleteA5DMatrix(dNd2pTdphidydTdtau_vis, nTcut, nTaucut, np, nphi);
-        deleteA5DMatrix(dNd2pTdphidydTdtau_bulkvis, nTcut, nTaucut, np, nphi);
-        deleteA5DMatrix(dNd2pTdphidydTdtau_tot, nTcut, nTaucut, np, nphi);
-    }
-
-    if (diff_flag == 2 or diff_flag >= 10) {
-        deleteA2DMatrix(dNdydxperpdtau_eq, n_xperp_cut);
-        deleteA2DMatrix(dNdydxperpdtau_vis, n_xperp_cut);
-        deleteA2DMatrix(dNdydxperpdtau_bulkvis, n_xperp_cut);
-        deleteA2DMatrix(dNdydxperpdtau_tot, n_xperp_cut);
-
-        deleteA3DMatrix(vndxperpdtau_cos_eq, n_xperp_cut, n_tau_cut_xtau);
-        deleteA3DMatrix(vndxperpdtau_sin_eq, n_xperp_cut, n_tau_cut_xtau);
-        deleteA3DMatrix(vndxperpdtau_cos_vis, n_xperp_cut, n_tau_cut_xtau);
-        deleteA3DMatrix(vndxperpdtau_sin_vis, n_xperp_cut, n_tau_cut_xtau);
-        deleteA3DMatrix(vndxperpdtau_cos_bulkvis, n_xperp_cut, n_tau_cut_xtau);
-        deleteA3DMatrix(vndxperpdtau_sin_bulkvis, n_xperp_cut, n_tau_cut_xtau);
-        deleteA3DMatrix(vndxperpdtau_cos_tot, n_xperp_cut, n_tau_cut_xtau);
-        deleteA3DMatrix(vndxperpdtau_sin_tot, n_xperp_cut, n_tau_cut_xtau);
-
-        deleteA5DMatrix(
-            dNd2pTdphidydxperpdtau_eq, n_xperp_cut, n_tau_cut_xtau, np, nphi);
-        deleteA5DMatrix(
-            dNd2pTdphidydxperpdtau_vis, n_xperp_cut, n_tau_cut_xtau, np, nphi);
-        deleteA5DMatrix(
-            dNd2pTdphidydxperpdtau_bulkvis, n_xperp_cut, n_tau_cut_xtau, np,
-            nphi);
-        deleteA5DMatrix(
-            dNd2pTdphidydxperpdtau_tot, n_xperp_cut, n_tau_cut_xtau, np, nphi);
     }
 }
 
@@ -513,1031 +312,296 @@ void ThermalPhoton::getPhotonemissionRate(
     }
 }
 
-void ThermalPhoton::calThermalPhotonemission_3d(
-    vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi, double T,
-    double muB, double volume, double fraction) {
-    const int Tb_length = Eq.size();
-    if (Tb_length != nrapidity * nphi * np) {
-        std::cout << "The length of Eq array is not right! Please check!"
-                  << std::endl;
-        exit(1);
+void ThermalPhoton::DifferentialSpectra::configure(
+    int bins, int tau_bins, double lower, double upper, double tau_lower,
+    double tau_upper, int orders, int pt_bins) {
+    if (bins < 1 || tau_bins < 1 || upper <= lower || tau_upper <= tau_lower) {
+        throw std::invalid_argument(
+            "Differential photon spectra require increasing bin ranges "
+            "and a positive bin count.");
     }
-    const double volfrac = volume * fraction;
-    // photon emission equilibrium rate at local rest cell
-    vector<double> em_eqrate(Tb_length, 0);
-    // photon emission viscous correction at local rest cell
-    vector<double> em_visrate(Tb_length, 0);
-    // photon emission bulk viscous correction at local rest cell
-    vector<double> em_bulkvis(Tb_length, 0);
+    count = bins;
+    tau_count = tau_bins;
+    low = lower;
+    high = upper;
+    tau_low = tau_lower;
+    tau_high = tau_upper;
+    step = (high - low) / std::max(1, count - 1);
+    tau_step = (tau_high - tau_low) / std::max(1, tau_count - 1);
+    const auto size = static_cast<std::size_t>(count) * tau_count;
+    moments.resize(size, orders);
+    pt_yields.resize(size * pt_bins);
+}
 
+int ThermalPhoton::DifferentialSpectra::bin(
+    double coordinate, double tau) const {
+    constexpr double tolerance = 1e-8;
+    if (count == 0 || coordinate < low - tolerance
+        || coordinate > high + tolerance || tau < tau_low - tolerance
+        || tau > tau_high + tolerance) {
+        return -1;
+    }
+    const int i = std::max(
+        0, std::min(
+               count - 1, static_cast<int>((coordinate - low) / step + 1e-15)));
+    const int j = std::max(
+        0, std::min(
+               tau_count - 1,
+               static_cast<int>((tau - tau_low) / tau_step + 1e-15)));
+    return i * tau_count + j;
+}
+
+void ThermalPhoton::accumulateCell(
+    vector<double> &energy, vector<double> &shear, vector<double> &bulk,
+    double temperature, double muB, const vector<double> &volume,
+    double fraction, double tau, double x, CellRateBuffer &rates) {
+    if (energy.size() != volume.size() * nrapidity * nphi * np) {
+        throw std::invalid_argument(
+            "Photon rate grid and cell volumes disagree.");
+    }
+
+    auto &equilibrium_rate = rates[0];
+    auto &shear_rate = rates[1];
+    auto &bulk_rate = rates[2];
+    equilibrium_rate.assign(energy.size(), 0.);
+    shear_rate.assign(energy.size(), 0.);
+    bulk_rate.assign(energy.size(), 0.);
     getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
+        energy, shear, bulk, temperature, muB, equilibrium_rate, shear_rate,
+        bulk_rate);
 
-    int idx = 0;
-    for (int k = 0; k < nrapidity; k++) {
-        for (int m = 0; m < nphi; m++) {
-            for (int l = 0; l < np; l++) {
-                double local_eq = em_eqrate[idx];
-                double local_vis = em_visrate[idx];
-                double local_bulk = em_bulkvis[idx];
+    const int temperature_bin = temperature_tau.bin(temperature, tau);
+    const int x_bin = x_tau.bin(x, tau);
+    const bool use_diagnostics = temperature_bin >= 0 || x_bin >= 0;
+    Moments &destination = use_diagnostics ? cell_spectra : spectra;
+    if (use_diagnostics) cell_spectra.clear();
 
-                double temp_eq_sum = local_eq * volfrac;
-                double temp_vis_sum = local_vis * volfrac;
-                double temp_bulkvis_sum = local_bulk * volfrac;
-
-                double ratio =
-                    fabs(local_vis + local_bulk) / (local_eq + 1e-20);
-                if (ratio > 1.0) {
-                    local_vis = local_vis / ratio;
-                    local_bulk = local_bulk / ratio;
+    const auto eta_stride = static_cast<std::size_t>(nrapidity) * nphi * np;
+    std::size_t momentum = 0;
+    for (int iy = 0; iy < nrapidity; ++iy) {
+        for (int j = 0; j < nphi; ++j) {
+            for (int ip = 0; ip < np; ++ip, ++momentum) {
+                std::array<double, ComponentCount> yields {};
+                std::size_t point = momentum;
+                for (const double eta_volume : volume) {
+                    const double weight = fraction * eta_volume;
+                    const double eq = equilibrium_rate[point];
+                    const double vis = shear_rate[point];
+                    const double bulk_vis = bulk_rate[point];
+                    const double ratio =
+                        std::abs(vis + bulk_vis) / (eq + 1e-20);
+                    const double scale = 1. / std::max(1., ratio);
+                    yields[Equilibrium] += weight * eq;
+                    yields[Shear] += weight * (eq + vis);
+                    yields[Bulk] += weight * (eq + bulk_vis);
+                    yields[Total] +=
+                        weight * restricted_total_rate(eq, vis, bulk_vis);
+                    yields[RestrictedShear] += weight * (eq + scale * vis);
+                    yields[RestrictedBulk] += weight * (eq + scale * bulk_vis);
+                    point += eta_stride;
                 }
-
-                double temp_vis_deltaf_restricted_sum = local_vis * volfrac;
-                double temp_bulkvis_deltaf_restricted_sum =
-                    local_bulk * volfrac;
-
-                dNd2pTdphidy_eq[l][m][k] += temp_eq_sum;
-                dNd2pTdphidy_vis[l][m][k] += temp_eq_sum + temp_vis_sum;
-                dNd2pTdphidy_vis_deltaf_restricted[l][m][k] +=
-                    (temp_eq_sum + temp_vis_deltaf_restricted_sum);
-                dNd2pTdphidy_bulkvis[l][m][k] +=
-                    (temp_eq_sum + temp_bulkvis_sum);
-                dNd2pTdphidy_bulkvis_deltaf_restricted[l][m][k] +=
-                    (temp_eq_sum + temp_bulkvis_deltaf_restricted_sum);
-                dNd2pTdphidy_tot[l][m][k] +=
-                    restricted_total_rate(
-                        em_eqrate[idx], em_visrate[idx], em_bulkvis[idx])
-                    * volfrac;
-                idx++;
+                azimuth.add(destination, iy * np + ip, j, yields);
             }
         }
     }
+
+    if (use_diagnostics) {
+        spectra.add(cell_spectra);
+        accumulateDifferentialSpectra(cell_spectra, temperature_bin, x_bin);
+    }
 }
 
-void ThermalPhoton::calThermalPhotonemission(
-    vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi,
-    int Tb_length, double T, vector<double> &volume, double fraction,
-    double muB) {
-    // photon emission equilibrium rate at local rest cell
-    vector<double> em_eqrate(Tb_length, 0);
-    // photon emission viscous correction at local rest cell
-    vector<double> em_visrate(Tb_length, 0);
-    // photon emission bulk viscous correction at local rest cell
-    vector<double> em_bulkvis(Tb_length, 0);
-
-    getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
-
-    int n_pt_point = nrapidity * np * nphi;
-
-    double temp_eq_sum, temp_vis_sum, temp_bulkvis_sum;
-    double temp_vis_deltaf_restricted_sum, temp_bulkvis_deltaf_restricted_sum;
-    int idx = 0;
-    for (int k = 0; k < nrapidity; k++) {
-        for (int m = 0; m < nphi; m++) {
-            for (int l = 0; l < np; l++) {
-                temp_eq_sum = 0.0;
-                temp_vis_sum = 0.0;
-                temp_bulkvis_sum = 0.0;
-                double temp_total_sum = 0.;
-                temp_vis_deltaf_restricted_sum = 0.0;
-                temp_bulkvis_deltaf_restricted_sum = 0.0;
-                for (int i = 0; i < static_cast<int>(volume.size()); i++) {
-                    const int point = idx + i * n_pt_point;
-                    temp_total_sum += restricted_total_rate(
-                                          em_eqrate[point], em_visrate[point],
-                                          em_bulkvis[point])
-                                      * volume[i] * fraction;
-                    double local_eq = em_eqrate[idx + i * n_pt_point];
-                    double local_vis = em_visrate[idx + i * n_pt_point];
-                    double local_bulk = em_bulkvis[idx + i * n_pt_point];
-
-                    temp_eq_sum += local_eq * volume[i] * fraction;
-                    temp_vis_sum += local_vis * volume[i] * fraction;
-                    temp_bulkvis_sum += local_bulk * volume[i] * fraction;
-
-                    double ratio =
-                        (fabs(local_vis + local_bulk) / (local_eq + 1e-20));
-                    if (ratio > 1.0) {
-                        local_vis = local_vis / ratio;
-                        local_bulk = local_bulk / ratio;
+void ThermalPhoton::accumulateDifferentialSpectra(
+    const Moments &cell, int temperature_bin, int x_bin) {
+    for (int iy = 0; iy < nrapidity; ++iy) {
+        const double y_weight = midrapidity_weights[iy];
+        if (y_weight == 0.) continue;
+        for (int ip = 0; ip < np; ++ip) {
+            const auto point = iy * np + ip;
+            const double integrated_weight = y_weight * p[ip] * p_weight[ip];
+            if (temperature_bin >= 0) {
+                auto &yields =
+                    temperature_tau.pt_yields[temperature_bin * np + ip];
+                for (std::size_t component = 0; component < yields.size();
+                     ++component) {
+                    yields[component] +=
+                        y_weight * cell.at(point, 0)[component].cosine;
+                }
+            }
+            for (int n = 0; n < norder; ++n) {
+                const auto &moment = cell.at(point, n);
+                for (std::size_t component = 0; component < 4; ++component) {
+                    if (temperature_bin >= 0) {
+                        temperature_tau.moments
+                            .at(temperature_bin, n)[component]
+                            .add(moment[component], integrated_weight);
                     }
-
-                    temp_vis_deltaf_restricted_sum +=
-                        local_vis * volume[i] * fraction;
-                    temp_bulkvis_deltaf_restricted_sum +=
-                        local_bulk * volume[i] * fraction;
-                }
-                dNd2pTdphidy_eq[l][m][k] += temp_eq_sum;
-                dNd2pTdphidy_vis[l][m][k] += temp_eq_sum + temp_vis_sum;
-                dNd2pTdphidy_vis_deltaf_restricted[l][m][k] +=
-                    temp_eq_sum + temp_vis_deltaf_restricted_sum;
-                dNd2pTdphidy_bulkvis[l][m][k] += temp_eq_sum + temp_bulkvis_sum;
-                dNd2pTdphidy_bulkvis_deltaf_restricted[l][m][k] +=
-                    temp_eq_sum + temp_bulkvis_deltaf_restricted_sum;
-                dNd2pTdphidy_tot[l][m][k] += temp_total_sum;
-                idx++;
-            }
-        }
-    }
-}
-
-void ThermalPhoton::calThermalPhotonemissiondTdtau(
-    vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi,
-    int Tb_length, double T, double tau, vector<double> &volume,
-    double fraction, double muB) {
-    // skip cells outside the (T, tau) binning range
-    const double tol = 1e-8;
-    if (T < Tcut_low - tol || T > Tcut_high + tol || tau < Taucut_low - tol
-        || tau > Taucut_high + tol) {
-        return;
-    }
-
-    // photon emission equilibrium rate at local rest cell
-    vector<double> em_eqrate(Tb_length, 0);
-    // photon emission viscous correction at local rest cell
-    vector<double> em_visrate(Tb_length, 0);
-    // photon emission bulk viscous correction at local rest cell
-    vector<double> em_bulkvis(Tb_length, 0);
-
-    getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
-
-    int n_pt_point = nrapidity * np * nphi;
-
-    double eps = 1e-15;
-    double dT = (Tcut_high - Tcut_low) / (nTcut - 1);
-    double dtau = (Taucut_high - Taucut_low) / (nTaucut - 1);
-    int idx_T = (int)((T - Tcut_low) / dT + eps);
-    idx_T = std::max(0, std::min(idx_T, nTcut - 1));
-    int idx_tau = (int)((tau - Taucut_low) / dtau + eps);
-    idx_tau = std::max(0, std::min(idx_tau, nTaucut - 1));
-
-    double temp_eq_sum, temp_vis_sum, temp_bulkvis_sum;
-    int idx = 0;
-    for (int k = 0; k < nrapidity; k++) {
-        for (int m = 0; m < nphi; m++) {
-            for (int l = 0; l < np; l++) {
-                temp_eq_sum = 0.0;
-                temp_vis_sum = 0.0;
-                temp_bulkvis_sum = 0.0;
-                double temp_total_sum = 0.;
-                for (int i = 0; i < static_cast<int>(volume.size()); i++) {
-                    const int point = idx + i * n_pt_point;
-                    temp_total_sum += restricted_total_rate(
-                                          em_eqrate[point], em_visrate[point],
-                                          em_bulkvis[point])
-                                      * volume[i] * fraction;
-                    temp_eq_sum +=
-                        em_eqrate[idx + i * n_pt_point] * volume[i] * fraction;
-                    temp_vis_sum +=
-                        em_visrate[idx + i * n_pt_point] * volume[i] * fraction;
-                    temp_bulkvis_sum +=
-                        em_bulkvis[idx + i * n_pt_point] * volume[i] * fraction;
-                }
-                dNd2pTdphidydTdtau_eq[idx_T][idx_tau][l][m][k] += temp_eq_sum;
-                dNd2pTdphidydTdtau_vis[idx_T][idx_tau][l][m][k] +=
-                    (temp_eq_sum + temp_vis_sum);
-                dNd2pTdphidydTdtau_bulkvis[idx_T][idx_tau][l][m][k] +=
-                    (temp_eq_sum + temp_bulkvis_sum);
-                dNd2pTdphidydTdtau_tot[idx_T][idx_tau][l][m][k] +=
-                    temp_total_sum;
-                idx++;
-            }
-        }
-    }
-}
-
-void ThermalPhoton::calThermalPhotonemissiondTdtau_3d(
-    vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi, double T,
-    double muB, double tau, double volume, double fraction) {
-    // skip cells outside the (T, tau) binning range
-    const double tol = 1e-8;
-    if (T < Tcut_low - tol || T > Tcut_high + tol || tau < Taucut_low - tol
-        || tau > Taucut_high + tol) {
-        return;
-    }
-
-    const int Tb_length = Eq.size();
-    const double volfrac = volume * fraction;
-    // photon emission equilibrium rate at local rest cell
-    vector<double> em_eqrate(Tb_length, 0);
-    // photon emission viscous correction at local rest cell
-    vector<double> em_visrate(Tb_length, 0);
-    // photon emission bulk viscous correction at local rest cell
-    vector<double> em_bulkvis(Tb_length, 0);
-
-    getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
-
-    double eps = 1e-15;
-    double dT = (Tcut_high - Tcut_low) / (nTcut - 1);
-    double dtau = (Taucut_high - Taucut_low) / (nTaucut - 1);
-    int idx_T = (int)((T - Tcut_low) / dT + eps);
-    idx_T = std::max(0, std::min(idx_T, nTcut - 1));
-    int idx_tau = (int)((tau - Taucut_low) / dtau + eps);
-    idx_tau = std::max(0, std::min(idx_tau, nTaucut - 1));
-
-    int idx = 0;
-    for (int k = 0; k < nrapidity; k++) {
-        for (int m = 0; m < nphi; m++) {
-            for (int l = 0; l < np; l++) {
-                double temp_eq_sum = em_eqrate[idx] * volfrac;
-                double temp_vis_sum = em_visrate[idx] * volfrac;
-                double temp_bulkvis_sum = em_bulkvis[idx] * volfrac;
-                dNd2pTdphidydTdtau_eq[idx_T][idx_tau][l][m][k] += temp_eq_sum;
-                dNd2pTdphidydTdtau_vis[idx_T][idx_tau][l][m][k] +=
-                    (temp_eq_sum + temp_vis_sum);
-                dNd2pTdphidydTdtau_bulkvis[idx_T][idx_tau][l][m][k] +=
-                    (temp_eq_sum + temp_bulkvis_sum);
-                dNd2pTdphidydTdtau_tot[idx_T][idx_tau][l][m][k] +=
-                    restricted_total_rate(
-                        em_eqrate[idx], em_visrate[idx], em_bulkvis[idx])
-                    * volfrac;
-                idx++;
-            }
-        }
-    }
-}
-
-void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
-    vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi,
-    int Tb_length, double T, double x_local, double tau, vector<double> &volume,
-    double fraction, double muB) {
-    // skip cells outside the (x_perp, tau) binning range
-    const double tol = 1e-8;
-    if (x_local < xperp_low - tol || x_local > xperp_high + tol
-        || tau < tau_cut_low - tol || tau > tau_cut_high + tol) {
-        return;
-    }
-
-    // photon emission equilibrium rate at local rest cell
-    vector<double> em_eqrate(Tb_length, 0);
-    // photon emission viscous correction at local rest cell
-    vector<double> em_visrate(Tb_length, 0);
-    // photon emission bulk viscous correction at local rest cell
-    vector<double> em_bulkvis(Tb_length, 0);
-    getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
-
-    int n_pt_point = nrapidity * np * nphi;
-
-    double eps = 1e-15;
-    double dxperp = (xperp_high - xperp_low) / (n_xperp_cut - 1);
-    double dtau = (tau_cut_high - tau_cut_low) / (n_tau_cut_xtau - 1);
-    int idx_xperp = (int)((x_local - xperp_low) / dxperp + eps);
-    idx_xperp = std::max(0, std::min(idx_xperp, n_xperp_cut - 1));
-    int idx_tau = (int)((tau - tau_cut_low) / dtau + eps);
-    idx_tau = std::max(0, std::min(idx_tau, n_tau_cut_xtau - 1));
-
-    double temp_eq_sum, temp_vis_sum, temp_bulkvis_sum;
-    int idx = 0;
-    for (int k = 0; k < nrapidity; k++) {
-        for (int m = 0; m < nphi; m++) {
-            for (int l = 0; l < np; l++) {
-                temp_eq_sum = 0.0;
-                temp_vis_sum = 0.0;
-                temp_bulkvis_sum = 0.0;
-                double temp_total_sum = 0.;
-                for (int i = 0; i < static_cast<int>(volume.size()); i++) {
-                    const int point = idx + i * n_pt_point;
-                    temp_total_sum += restricted_total_rate(
-                                          em_eqrate[point], em_visrate[point],
-                                          em_bulkvis[point])
-                                      * volume[i] * fraction;
-                    temp_eq_sum +=
-                        em_eqrate[idx + i * n_pt_point] * volume[i] * fraction;
-                    temp_vis_sum +=
-                        em_visrate[idx + i * n_pt_point] * volume[i] * fraction;
-                    temp_bulkvis_sum +=
-                        em_bulkvis[idx + i * n_pt_point] * volume[i] * fraction;
-                }
-                dNd2pTdphidydxperpdtau_eq[idx_xperp][idx_tau][l][m][k] +=
-                    temp_eq_sum;
-                dNd2pTdphidydxperpdtau_vis[idx_xperp][idx_tau][l][m][k] +=
-                    temp_eq_sum + temp_vis_sum;
-                dNd2pTdphidydxperpdtau_bulkvis[idx_xperp][idx_tau][l][m][k] +=
-                    temp_eq_sum + temp_bulkvis_sum;
-                dNd2pTdphidydxperpdtau_tot[idx_xperp][idx_tau][l][m][k] +=
-                    temp_total_sum;
-                idx++;
-            }
-        }
-    }
-}
-
-void ThermalPhoton::calThermalPhotonemissiondxperpdtau_3d(
-    vector<double> &Eq, vector<double> &pi_zz, vector<double> &bulkPi, double T,
-    double muB, double x_local, double tau, double volume, double fraction) {
-    // skip cells outside the (x_perp, tau) binning range
-    const double tol = 1e-8;
-    if (x_local < xperp_low - tol || x_local > xperp_high + tol
-        || tau < tau_cut_low - tol || tau > tau_cut_high + tol) {
-        return;
-    }
-
-    const int Tb_length = Eq.size();
-    const double volfrac = volume * fraction;
-    // photon emission equilibrium rate at local rest cell
-    vector<double> em_eqrate(Tb_length, 0);
-    // photon emission viscous correction at local rest cell
-    vector<double> em_visrate(Tb_length, 0);
-    // photon emission bulk viscous correction at local rest cell
-    vector<double> em_bulkvis(Tb_length, 0);
-    getPhotonemissionRate(
-        Eq, pi_zz, bulkPi, T, muB, em_eqrate, em_visrate, em_bulkvis);
-
-    double eps = 1e-15;
-    double dxperp = (xperp_high - xperp_low) / (n_xperp_cut - 1);
-    double dtau = (tau_cut_high - tau_cut_low) / (n_tau_cut_xtau - 1);
-    int idx_xperp = (int)((x_local - xperp_low) / dxperp + eps);
-    idx_xperp = std::max(0, std::min(idx_xperp, n_xperp_cut - 1));
-    int idx_tau = (int)((tau - tau_cut_low) / dtau + eps);
-    idx_tau = std::max(0, std::min(idx_tau, n_tau_cut_xtau - 1));
-
-    int idx = 0;
-    for (int k = 0; k < nrapidity; k++) {
-        for (int m = 0; m < nphi; m++) {
-            for (int l = 0; l < np; l++) {
-                double temp_eq_sum = em_eqrate[idx] * volfrac;
-                double temp_vis_sum = em_visrate[idx] * volfrac;
-                double temp_bulkvis_sum = em_bulkvis[idx] * volfrac;
-                dNd2pTdphidydxperpdtau_eq[idx_xperp][idx_tau][l][m][k] +=
-                    temp_eq_sum;
-                dNd2pTdphidydxperpdtau_vis[idx_xperp][idx_tau][l][m][k] +=
-                    temp_eq_sum + temp_vis_sum;
-                dNd2pTdphidydxperpdtau_bulkvis[idx_xperp][idx_tau][l][m][k] +=
-                    temp_eq_sum + temp_bulkvis_sum;
-                dNd2pTdphidydxperpdtau_tot[idx_xperp][idx_tau][l][m][k] +=
-                    restricted_total_rate(
-                        em_eqrate[idx], em_visrate[idx], em_bulkvis[idx])
-                    * volfrac;
-                idx++;
-            }
-        }
-    }
-}
-
-void ThermalPhoton::calPhoton_SpvnpT(
-    double ***dNd2pTdphidy, double ***vnypT_cos, double ***vnypT_sin,
-    double **vnpT_cos, double **vnpT_sin, vector<double> &vn_cos,
-    vector<double> &vn_sin) {
-    // calculate the photon spectra and differential vn
-    const double eps = 1e-15;
-    for (int i = 0; i < np; i++) {
-        for (int k = 0; k < nrapidity; k++) {
-            for (int j = 0; j < nphi; j++) {
-                double weight = phi_weight[j];
-                for (int order = 0; order < norder; order++) {
-                    double cos_tmp =
-                        (dNd2pTdphidy[i][j][k] * cos(order * phi[j]) * weight);
-                    double sin_tmp =
-                        (dNd2pTdphidy[i][j][k] * sin(order * phi[j]) * weight);
-                    vnypT_cos[order][i][k] += cos_tmp;
-                    vnypT_sin[order][i][k] += sin_tmp;
-                    if (midrapidity_weights[k] != 0.) {
-                        vnpT_cos[order][i] += cos_tmp * midrapidity_weights[k];
-                        vnpT_sin[order][i] += sin_tmp * midrapidity_weights[k];
+                    if (x_bin >= 0) {
+                        x_tau.moments.at(x_bin, n)[component].add(
+                            moment[component], integrated_weight);
                     }
                 }
             }
         }
-        double p_weight_factor = p[i] * p_weight[i];
-        for (int order = 0; order < norder; order++) {
-            vn_cos[order] += vnpT_cos[order][i] * p_weight_factor;
-            vn_sin[order] += vnpT_sin[order][i] * p_weight_factor;
+    }
+}
 
-            // vn(pT)
-            if (order > 0) {
-                vnpT_cos[order][i] /= (vnpT_cos[0][i] + eps);
-                vnpT_sin[order][i] /= (vnpT_cos[0][i] + eps);
-                for (int k = 0; k < nrapidity; k++) {
-                    vnypT_cos[order][i][k] /= (vnypT_cos[0][i][k] + eps);
-                    vnypT_sin[order][i][k] /= (vnypT_cos[0][i][k] + eps);
+namespace {
+const std::array<const char *, ThermalPhoton::ComponentCount> photon_labels {{
+    "eq",
+    "vis",
+    "bulkvis",
+    "tot",
+    "vis_deltaf_restricted",
+    "bulkvis_deltaf_restricted",
+}};
+}  // namespace
+
+void ThermalPhoton::outputSpectrum(
+    const string &prefix, const string &label, const Moments &source,
+    Component component, bool total_output) const {
+    ofstream spectrum(prefix + label + ".dat");
+    ofstream integrated(prefix + label + "_inte.dat");
+    spectrum << scientific << setprecision(6);
+    integrated << scientific << setprecision(6);
+
+    // Individual channels also report phi-integrated results at each
+    // momentum rapidity. The total file retains its midrapidity convention.
+    constexpr double epsilon = 1e-15;
+    if (!total_output) {
+        ofstream differential(prefix + label + "_ypTdiff.dat");
+        differential << scientific << setprecision(6);
+        for (int iy = 0; iy < nrapidity; ++iy) {
+            for (int ip = 0; ip < np; ++ip) {
+                const auto bin = iy * np + ip;
+                const double yield = source.at(bin, 0)[component].cosine;
+                differential << setw(16) << y[iy] << "  " << p[ip] << "  "
+                             << yield;
+                for (int n = 1; n < norder; ++n) {
+                    const auto vn = source.at(bin, n)[component].normalized(
+                        yield + epsilon);
+                    differential << "  " << vn.cosine << "  " << vn.sine;
                 }
+                differential << '\n';
             }
         }
-        vnpT_cos[0][i] /= (2 * M_PI);  // dN/(2pi dy pT dpT)
     }
-    for (int order = 1; order < norder; order++) {
-        // vn
-        vn_cos[order] /= (vn_cos[0] + eps);
-        vn_sin[order] /= (vn_cos[0] + eps);
+
+    const double offset = total_output ? 0. : epsilon;
+    std::vector<FourierMoment> pt_moments(norder);
+    std::vector<FourierMoment> integrated_moments(norder);
+    for (int ip = 0; ip < np; ++ip) {
+        std::fill(pt_moments.begin(), pt_moments.end(), FourierMoment {});
+        for (int iy = 0; iy < nrapidity; ++iy) {
+            const double weight = midrapidity_weights[iy];
+            if (weight == 0.) continue;
+            for (int n = 0; n < norder; ++n) {
+                pt_moments[n].add(
+                    source.at(iy * np + ip, n)[component], weight);
+            }
+        }
+        for (int n = 0; n < norder; ++n) {
+            integrated_moments[n].add(pt_moments[n], p[ip] * p_weight[ip]);
+        }
+        spectrum << setw(16) << p[ip] << "  "
+                 << pt_moments[0].cosine / (2. * M_PI);
+        for (int n = 1; n < norder; ++n) {
+            const auto vn =
+                pt_moments[n].normalized(pt_moments[0].cosine + offset);
+            spectrum << "  " << vn.cosine << "  " << vn.sine;
+            if (total_output)
+                spectrum << "  " << std::hypot(vn.cosine, vn.sine);
+        }
+        spectrum << '\n';
+    }
+
+    for (int n = 0; n < norder; ++n) {
+        const auto moment = n == 0 ? integrated_moments[0]
+                                   : integrated_moments[n].normalized(
+                                         integrated_moments[0].cosine + offset);
+        integrated << setw(16) << n << "  " << moment.cosine << "  "
+                   << moment.sine;
+        if (total_output)
+            integrated << "  " << std::hypot(moment.cosine, moment.sine);
+        integrated << '\n';
     }
 }
 
-void ThermalPhoton::calPhoton_SpvnpT_shell() {
-    calPhoton_SpvnpT(
-        dNd2pTdphidy_eq, vnypT_cos_eq, vnypT_sin_eq, vnpT_cos_eq, vnpT_sin_eq,
-        vn_cos_eq, vn_sin_eq);
-    calPhoton_SpvnpT(
-        dNd2pTdphidy_vis, vnypT_cos_vis, vnypT_sin_vis, vnpT_cos_vis,
-        vnpT_sin_vis, vn_cos_vis, vn_sin_vis);
-    calPhoton_SpvnpT(
-        dNd2pTdphidy_vis_deltaf_restricted, vnypT_cos_vis_deltaf_restricted,
-        vnypT_sin_vis_deltaf_restricted, vnpT_cos_vis_deltaf_restricted,
-        vnpT_sin_vis_deltaf_restricted, vn_cos_vis_deltaf_restricted,
-        vn_sin_vis_deltaf_restricted);
-    calPhoton_SpvnpT(
-        dNd2pTdphidy_bulkvis, vnypT_cos_bulkvis, vnypT_sin_bulkvis,
-        vnpT_cos_bulkvis, vnpT_sin_bulkvis, vn_cos_bulkvis, vn_sin_bulkvis);
-    calPhoton_SpvnpT(
-        dNd2pTdphidy_bulkvis_deltaf_restricted,
-        vnypT_cos_bulkvis_deltaf_restricted,
-        vnypT_sin_bulkvis_deltaf_restricted, vnpT_cos_bulkvis_deltaf_restricted,
-        vnpT_sin_bulkvis_deltaf_restricted, vn_cos_bulkvis_deltaf_restricted,
-        vn_sin_bulkvis_deltaf_restricted);
-    calPhoton_SpvnpT(
-        dNd2pTdphidy_tot, vnypT_cos_tot, vnypT_sin_tot, vnpT_cos_tot,
-        vnpT_sin_tot, vn_cos_tot, vn_sin_tot);
-}
+void ThermalPhoton::outputDifferentialSpectra(
+    const string &path, const string &suffix,
+    const DifferentialSpectra &data) const {
+    const string prefix = path + emissionProcess_name;
+    const double bin_width = data.step * data.tau_step;
+    for (std::size_t component = 0; component < 4; ++component) {
+        const string label = photon_labels[component];
+        ofstream yield(prefix + "_dNdy" + suffix + "_" + label + ".dat");
+        for (int i = 0; i < data.count; ++i) {
+            for (int j = 0; j < data.tau_count; ++j) {
+                const auto bin = i * data.tau_count + j;
+                yield << data.moments.at(bin, 0)[component].cosine / bin_width
+                      << "    ";
+            }
+            yield << '\n';
+        }
 
-void ThermalPhoton::output_photon_spectra_dTdtau(string path) {
-    // calculate the inverse slope of the photon spectra at T-tau interval
-    ostringstream filename_SpdTdtau_eq;
-    ostringstream filename_SpdTdtau_vis;
-    ostringstream filename_SpdTdtau_bulkvis;
-    ostringstream filename_SpdTdtau_tot;
-    filename_SpdTdtau_eq << path << emissionProcess_name << "_SpdTdtau_eq.dat";
-    filename_SpdTdtau_vis << path << emissionProcess_name
-                          << "_SpdTdtau_vis.dat";
-    filename_SpdTdtau_bulkvis << path << emissionProcess_name
-                              << "_SpdTdtau_bulkvis.dat";
-    filename_SpdTdtau_tot << path << emissionProcess_name
-                          << "_SpdTdtau_tot.dat";
+        for (int n = 1; n < norder; ++n) {
+            const string harmonic = prefix + "_v_" + std::to_string(n);
+            ofstream cosine(harmonic + "_cos_" + suffix + "_" + label + ".dat");
+            ofstream sine(harmonic + "_sin_" + suffix + "_" + label + ".dat");
+            for (int i = 0; i < data.count; ++i) {
+                for (int j = 0; j < data.tau_count; ++j) {
+                    const auto bin = i * data.tau_count + j;
+                    const auto vn =
+                        data.moments.at(bin, n)[component].normalized(
+                            data.moments.at(bin, 0)[component].cosine + 1e-15);
+                    // Retain the historical bin-width factors in these files.
+                    cosine << vn.cosine / bin_width << "    ";
+                    sine << vn.sine / bin_width << "    ";
+                }
+                cosine << '\n';
+                sine << '\n';
+            }
+        }
 
-    ofstream ofeq(filename_SpdTdtau_eq.str().c_str());
-    ofstream ofvis(filename_SpdTdtau_vis.str().c_str());
-    ofstream ofbulkvis(filename_SpdTdtau_bulkvis.str().c_str());
-    ofstream oftot(filename_SpdTdtau_tot.str().c_str());
-
-    double dT = (Tcut_high - Tcut_low) / (nTcut - 1);
-    double dtau = (Taucut_high - Taucut_low) / (nTaucut - 1);
-    for (int i = 0; i < nTcut; i++) {
-        double T_local = Tcut_low + i * dT;
-        for (int j = 0; j < nTaucut; j++) {
-            double tau_local = Taucut_low + j * dtau;
-
-            ofeq << scientific << setw(18) << setprecision(8) << T_local
-                 << "   " << tau_local << "   ";
-            ofvis << scientific << setw(18) << setprecision(8) << T_local
-                  << "   " << tau_local << "   ";
-            ofbulkvis << scientific << setw(18) << setprecision(8) << T_local
-                      << "   " << tau_local << "   ";
-            oftot << scientific << setw(18) << setprecision(8) << T_local
-                  << "   " << tau_local << "   ";
-            for (int k = 0; k < np; k++) {
-                double temp_dNdypTdpT_eq = 0.0;
-                double temp_dNdypTdpT_vis = 0.0;
-                double temp_dNdypTdpT_bulkvis = 0.0;
-                double temp_dNdypTdpT_tot = 0.0;
-                for (int l = 0; l < nphi; l++) {
-                    for (int irap = 0; irap < nrapidity; irap++) {
-                        const double weight =
-                            phi_weight[l] * midrapidity_weights[irap];
-                        if (weight == 0.) continue;
-                        temp_dNdypTdpT_eq +=
-                            (dNd2pTdphidydTdtau_eq[i][j][k][l][irap] * weight);
-                        temp_dNdypTdpT_vis +=
-                            (dNd2pTdphidydTdtau_vis[i][j][k][l][irap] * weight);
-                        temp_dNdypTdpT_bulkvis +=
-                            (dNd2pTdphidydTdtau_bulkvis[i][j][k][l][irap]
-                             * weight);
-                        temp_dNdypTdpT_tot +=
-                            (dNd2pTdphidydTdtau_tot[i][j][k][l][irap] * weight);
+        if (!data.pt_yields.empty()) {
+            ofstream pt(prefix + "_Sp" + suffix + "_" + label + ".dat");
+            pt << scientific << setprecision(8);
+            for (int i = 0; i < data.count; ++i) {
+                for (int j = 0; j < data.tau_count; ++j) {
+                    pt << setw(18) << data.low + i * data.step << "   "
+                       << data.tau_low + j * data.tau_step;
+                    const auto bin = i * data.tau_count + j;
+                    for (int ip = 0; ip < np; ++ip) {
+                        pt << "   " << data.pt_yields[bin * np + ip][component];
                     }
-                }
-                ofeq << temp_dNdypTdpT_eq << "   ";
-                ofvis << temp_dNdypTdpT_vis << "   ";
-                ofbulkvis << temp_dNdypTdpT_bulkvis << "   ";
-                oftot << temp_dNdypTdpT_tot << "   ";
-            }
-            ofeq << endl;
-            ofvis << endl;
-            ofbulkvis << endl;
-            oftot << endl;
-        }
-    }
-    ofeq.close();
-    ofvis.close();
-    ofbulkvis.close();
-    oftot.close();
-}
-
-void ThermalPhoton::calPhoton_SpvnpT_dTdtau() {
-    // calculate the photon spectra and differential vn at mid-rapidity
-    double eps = 1e-15;
-    for (int i = 0; i < nTcut; i++) {
-        for (int j = 0; j < nTaucut; j++) {
-            for (int k = 0; k < np; k++) {
-                for (int l = 0; l < nphi; l++) {
-                    const double transverse_weight =
-                        p[k] * p_weight[k] * phi_weight[l];
-                    for (int irap = 0; irap < nrapidity; irap++) {
-                        const double weight =
-                            transverse_weight * midrapidity_weights[irap];
-                        if (weight == 0.) continue;
-                        dNdydTdtau_eq[i][j] +=
-                            (dNd2pTdphidydTdtau_eq[i][j][k][l][irap] * weight);
-                        dNdydTdtau_vis[i][j] +=
-                            (dNd2pTdphidydTdtau_vis[i][j][k][l][irap] * weight);
-                        dNdydTdtau_bulkvis[i][j] +=
-                            (dNd2pTdphidydTdtau_bulkvis[i][j][k][l][irap]
-                             * weight);
-                        dNdydTdtau_tot[i][j] +=
-                            (dNd2pTdphidydTdtau_tot[i][j][k][l][irap] * weight);
-                        for (int order = 0; order < norder; order++) {
-                            vndTdtau_cos_eq[i][j][order] +=
-                                (dNd2pTdphidydTdtau_eq[i][j][k][l][irap]
-                                 * cos(order * phi[l]) * weight);
-                            vndTdtau_sin_eq[i][j][order] +=
-                                (dNd2pTdphidydTdtau_eq[i][j][k][l][irap]
-                                 * weight * sin(order * phi[l]));
-                            vndTdtau_cos_vis[i][j][order] +=
-                                (dNd2pTdphidydTdtau_vis[i][j][k][l][irap]
-                                 * weight * cos(order * phi[l]));
-                            vndTdtau_sin_vis[i][j][order] +=
-                                (dNd2pTdphidydTdtau_vis[i][j][k][l][irap]
-                                 * weight * sin(order * phi[l]));
-                            vndTdtau_cos_bulkvis[i][j][order] +=
-                                (dNd2pTdphidydTdtau_bulkvis[i][j][k][l][irap]
-                                 * weight * cos(order * phi[l]));
-                            vndTdtau_sin_bulkvis[i][j][order] +=
-                                (dNd2pTdphidydTdtau_bulkvis[i][j][k][l][irap]
-                                 * weight * sin(order * phi[l]));
-                            vndTdtau_cos_tot[i][j][order] +=
-                                (dNd2pTdphidydTdtau_tot[i][j][k][l][irap]
-                                 * weight * cos(order * phi[l]));
-                            vndTdtau_sin_tot[i][j][order] +=
-                                (dNd2pTdphidydTdtau_tot[i][j][k][l][irap]
-                                 * weight * sin(order * phi[l]));
-                        }
-                    }
+                    pt << '\n';
                 }
             }
-            for (int order = 1; order < norder; order++) {
-                vndTdtau_cos_eq[i][j][order] =
-                    (vndTdtau_cos_eq[i][j][order]
-                     / (dNdydTdtau_eq[i][j] + eps));
-                vndTdtau_sin_eq[i][j][order] =
-                    (vndTdtau_sin_eq[i][j][order]
-                     / (dNdydTdtau_eq[i][j] + eps));
-                vndTdtau_cos_vis[i][j][order] =
-                    (vndTdtau_cos_vis[i][j][order]
-                     / (dNdydTdtau_vis[i][j] + eps));
-                vndTdtau_sin_vis[i][j][order] =
-                    (vndTdtau_sin_vis[i][j][order]
-                     / (dNdydTdtau_vis[i][j] + eps));
-                vndTdtau_cos_bulkvis[i][j][order] =
-                    (vndTdtau_cos_bulkvis[i][j][order]
-                     / (dNdydTdtau_bulkvis[i][j] + eps));
-                vndTdtau_sin_bulkvis[i][j][order] =
-                    (vndTdtau_sin_bulkvis[i][j][order]
-                     / (dNdydTdtau_bulkvis[i][j] + eps));
-                vndTdtau_cos_tot[i][j][order] =
-                    (vndTdtau_cos_tot[i][j][order]
-                     / (dNdydTdtau_tot[i][j] + eps));
-                vndTdtau_sin_tot[i][j][order] =
-                    (vndTdtau_sin_tot[i][j][order]
-                     / (dNdydTdtau_tot[i][j] + eps));
-            }
         }
     }
 }
 
-void ThermalPhoton::calPhoton_SpvnpT_dxperpdtau() {
-    // calculate the photon spectra and differential vn at mid-rapidity
-    double eps = 1e-15;
-    for (int i = 0; i < n_xperp_cut; i++) {
-        for (int j = 0; j < n_tau_cut_xtau; j++) {
-            for (int k = 0; k < np; k++) {
-                for (int l = 0; l < nphi; l++) {
-                    const double transverse_weight =
-                        p[k] * p_weight[k] * phi_weight[l];
-                    for (int irap = 0; irap < nrapidity; irap++) {
-                        const double weight =
-                            transverse_weight * midrapidity_weights[irap];
-                        if (weight == 0.) continue;
-                        dNdydxperpdtau_eq[i][j] +=
-                            (dNd2pTdphidydxperpdtau_eq[i][j][k][l][irap]
-                             * weight);
-                        dNdydxperpdtau_vis[i][j] +=
-                            (dNd2pTdphidydxperpdtau_vis[i][j][k][l][irap]
-                             * weight);
-                        dNdydxperpdtau_bulkvis[i][j] +=
-                            (dNd2pTdphidydxperpdtau_bulkvis[i][j][k][l][irap]
-                             * weight);
-                        dNdydxperpdtau_tot[i][j] +=
-                            (dNd2pTdphidydxperpdtau_tot[i][j][k][l][irap]
-                             * weight);
-                        for (int order = 0; order < norder; order++) {
-                            vndxperpdtau_cos_eq[i][j][order] +=
-                                (dNd2pTdphidydxperpdtau_eq[i][j][k][l][irap]
-                                 * weight * cos(order * phi[l]));
-                            vndxperpdtau_sin_eq[i][j][order] +=
-                                (dNd2pTdphidydxperpdtau_eq[i][j][k][l][irap]
-                                 * weight * sin(order * phi[l]));
-                            vndxperpdtau_cos_vis[i][j][order] +=
-                                (dNd2pTdphidydxperpdtau_vis[i][j][k][l][irap]
-                                 * weight * cos(order * phi[l]));
-                            vndxperpdtau_sin_vis[i][j][order] +=
-                                (dNd2pTdphidydxperpdtau_vis[i][j][k][l][irap]
-                                 * weight * sin(order * phi[l]));
-                            vndxperpdtau_cos_bulkvis[i][j][order] +=
-                                (dNd2pTdphidydxperpdtau_bulkvis[i][j][k][l]
-                                                               [irap]
-                                 * weight * cos(order * phi[l]));
-                            vndxperpdtau_sin_bulkvis[i][j][order] +=
-                                (dNd2pTdphidydxperpdtau_bulkvis[i][j][k][l]
-                                                               [irap]
-                                 * weight * sin(order * phi[l]));
-                            vndxperpdtau_cos_tot[i][j][order] +=
-                                (dNd2pTdphidydxperpdtau_tot[i][j][k][l][irap]
-                                 * weight * cos(order * phi[l]));
-                            vndxperpdtau_sin_tot[i][j][order] +=
-                                (dNd2pTdphidydxperpdtau_tot[i][j][k][l][irap]
-                                 * weight * sin(order * phi[l]));
-                        }
-                    }
-                }
-            }
-            for (int order = 1; order < norder; order++) {
-                vndxperpdtau_cos_eq[i][j][order] =
-                    (vndxperpdtau_cos_eq[i][j][order]
-                     / (dNdydxperpdtau_eq[i][j] + eps));
-                vndxperpdtau_sin_eq[i][j][order] =
-                    (vndxperpdtau_sin_eq[i][j][order]
-                     / (dNdydxperpdtau_eq[i][j] + eps));
-                vndxperpdtau_cos_vis[i][j][order] =
-                    (vndxperpdtau_cos_vis[i][j][order]
-                     / (dNdydxperpdtau_vis[i][j] + eps));
-                vndxperpdtau_sin_vis[i][j][order] =
-                    (vndxperpdtau_sin_vis[i][j][order]
-                     / (dNdydxperpdtau_vis[i][j] + eps));
-                vndxperpdtau_cos_bulkvis[i][j][order] =
-                    (vndxperpdtau_cos_bulkvis[i][j][order]
-                     / (dNdydxperpdtau_bulkvis[i][j] + eps));
-                vndxperpdtau_sin_bulkvis[i][j][order] =
-                    (vndxperpdtau_sin_bulkvis[i][j][order]
-                     / (dNdydxperpdtau_bulkvis[i][j] + eps));
-                vndxperpdtau_cos_tot[i][j][order] =
-                    (vndxperpdtau_cos_tot[i][j][order]
-                     / (dNdydxperpdtau_tot[i][j] + eps));
-                vndxperpdtau_sin_tot[i][j][order] =
-                    (vndxperpdtau_sin_tot[i][j][order]
-                     / (dNdydxperpdtau_tot[i][j] + eps));
-            }
-        }
+void ThermalPhoton::outputPhoton_SpvnpT_shell(const string &path) const {
+    const string prefix = path + emissionProcess_name + "_Spvn_";
+    for (int component = 0; component < ComponentCount; ++component) {
+        outputSpectrum(
+            prefix, photon_labels[component], spectra,
+            static_cast<Component>(component), false);
+    }
+    if (temperature_tau.count > 0) {
+        outputDifferentialSpectra(path, "dTdtau", temperature_tau);
+    }
+    if (x_tau.count > 0) {
+        outputDifferentialSpectra(path, "dxperpdtau", x_tau);
     }
 }
 
-void ThermalPhoton::outputPhoton_SpvnpT(
-    string path, string type_str, double ***dNd2pTdphidy, double ***vnypT_cos,
-    double ***vnypT_sin, double **vnpT_cos, double **vnpT_sin,
-    vector<double> &vn_cos, vector<double> &vn_sin) {
-    ostringstream filename_stream_SpMatrix;
-    ostringstream filename_stream_Spvn;
-    ostringstream filename_stream_inte_Spvn;
-
-    filename_stream_SpMatrix << path << emissionProcess_name << "_Spvn_"
-                             << type_str << "_ypTdiff.dat";
-    filename_stream_Spvn << path << emissionProcess_name << "_Spvn_" << type_str
-                         << ".dat";
-    filename_stream_inte_Spvn << path << emissionProcess_name << "_Spvn_"
-                              << type_str << "_inte.dat";
-
-    ofstream fphotonSpMatrix(filename_stream_SpMatrix.str().c_str());
-    ofstream fphotonSpvn(filename_stream_Spvn.str().c_str());
-    ofstream fphotoninteSpvn(filename_stream_inte_Spvn.str().c_str());
-
-    for (int k = 0; k < nrapidity; k++) {
-        for (int j = 0; j < np; j++) {
-            fphotonSpMatrix << scientific << setprecision(6) << setw(16) << y[k]
-                            << "  " << p[j] << "  " << vnypT_cos[0][j][k]
-                            << "  ";
-            for (int order = 1; order < norder; order++) {
-                fphotonSpMatrix << scientific << setprecision(6) << setw(16)
-                                << vnypT_cos[order][j][k] << "  "
-                                << vnypT_sin[order][j][k] << "  ";
-            }
-            fphotonSpMatrix << endl;
-        }
-    }
-
-    for (int i = 0; i < np; i++) {
-        fphotonSpvn << scientific << setprecision(6) << setw(16) << p[i] << "  "
-                    << vnpT_cos[0][i] << "  ";
-        for (int order = 1; order < norder; order++) {
-            fphotonSpvn << scientific << setprecision(6) << setw(16)
-                        << vnpT_cos[order][i] << "  " << vnpT_sin[order][i]
-                        << "  ";
-        }
-        fphotonSpvn << endl;
-    }
-
-    for (int order = 0; order < norder; order++) {
-        fphotoninteSpvn << scientific << setprecision(6) << setw(16) << order
-                        << "   " << vn_cos[order] << "   " << vn_sin[order]
-                        << endl;
-    }
-
-    fphotonSpMatrix.close();
-    fphotonSpvn.close();
-    fphotoninteSpvn.close();
+void ThermalPhoton::outputTotalSpectrum(
+    const string &path, const Moments &total) const {
+    outputSpectrum(path + "photon_total_", "eq_Spvn", total, Equilibrium, true);
+    outputSpectrum(path + "photon_total_", "Spvn", total, Total, true);
 }
 
-void ThermalPhoton::outputPhoton_SpvnpT_shell(string path) {
-    outputPhoton_SpvnpT(
-        path, "eq", dNd2pTdphidy_eq, vnypT_cos_eq, vnypT_sin_eq, vnpT_cos_eq,
-        vnpT_sin_eq, vn_cos_eq, vn_sin_eq);
-    outputPhoton_SpvnpT(
-        path, "vis", dNd2pTdphidy_vis, vnypT_cos_vis, vnypT_sin_vis,
-        vnpT_cos_vis, vnpT_sin_vis, vn_cos_vis, vn_sin_vis);
-    outputPhoton_SpvnpT(
-        path, "bulkvis", dNd2pTdphidy_bulkvis, vnypT_cos_bulkvis,
-        vnypT_sin_bulkvis, vnpT_cos_bulkvis, vnpT_sin_bulkvis, vn_cos_bulkvis,
-        vn_sin_bulkvis);
-    outputPhoton_SpvnpT(
-        path, "vis_deltaf_restricted", dNd2pTdphidy_vis_deltaf_restricted,
-        vnypT_cos_vis_deltaf_restricted, vnypT_sin_vis_deltaf_restricted,
-        vnpT_cos_vis_deltaf_restricted, vnpT_sin_vis_deltaf_restricted,
-        vn_cos_vis_deltaf_restricted, vn_sin_vis_deltaf_restricted);
-    outputPhoton_SpvnpT(
-        path, "bulkvis_deltaf_restricted",
-        dNd2pTdphidy_bulkvis_deltaf_restricted,
-        vnypT_cos_bulkvis_deltaf_restricted,
-        vnypT_sin_bulkvis_deltaf_restricted, vnpT_cos_bulkvis_deltaf_restricted,
-        vnpT_sin_bulkvis_deltaf_restricted, vn_cos_bulkvis_deltaf_restricted,
-        vn_sin_bulkvis_deltaf_restricted);
-    outputPhoton_SpvnpT(
-        path, "tot", dNd2pTdphidy_tot, vnypT_cos_tot, vnypT_sin_tot,
-        vnpT_cos_tot, vnpT_sin_tot, vn_cos_tot, vn_sin_tot);
-}
-
-void ThermalPhoton::outputPhoton_SpvnpTdTdtau(string path) {
-    double dT = (Tcut_high - Tcut_low) / (nTcut - 1);
-    double dtau = (Taucut_high - Taucut_low) / (nTaucut - 1);
-    ostringstream filename_stream_dNdydTdtau_eq;
-    ostringstream filename_stream_dNdydTdtau_vis;
-    ostringstream filename_stream_dNdydTdtau_bulkvis;
-    ostringstream filename_stream_dNdydTdtau_tot;
-
-    filename_stream_dNdydTdtau_eq << path << emissionProcess_name
-                                  << "_dNdydTdtau_eq.dat";
-    filename_stream_dNdydTdtau_vis << path << emissionProcess_name
-                                   << "_dNdydTdtau_vis.dat";
-    filename_stream_dNdydTdtau_bulkvis << path << emissionProcess_name
-                                       << "_dNdydTdtau_bulkvis.dat";
-    filename_stream_dNdydTdtau_tot << path << emissionProcess_name
-                                   << "_dNdydTdtau_tot.dat";
-
-    ofstream fphotondNdy_eq(filename_stream_dNdydTdtau_eq.str().c_str());
-    ofstream fphotondNdy_vis(filename_stream_dNdydTdtau_vis.str().c_str());
-    ofstream fphotondNdy_bulkvis(
-        filename_stream_dNdydTdtau_bulkvis.str().c_str());
-    ofstream fphotondNdy_tot(filename_stream_dNdydTdtau_tot.str().c_str());
-
-    for (int i = 0; i < nTcut; i++) {
-        for (int j = 0; j < nTaucut; j++) {
-            fphotondNdy_eq << dNdydTdtau_eq[i][j] / dT / dtau << "    ";
-            fphotondNdy_vis << dNdydTdtau_vis[i][j] / dT / dtau << "    ";
-            fphotondNdy_bulkvis << dNdydTdtau_bulkvis[i][j] / dT / dtau
-                                << "    ";
-            fphotondNdy_tot << dNdydTdtau_tot[i][j] / dT / dtau << "    ";
-        }
-        fphotondNdy_eq << endl;
-        fphotondNdy_vis << endl;
-        fphotondNdy_bulkvis << endl;
-        fphotondNdy_tot << endl;
-    }
-    fphotondNdy_eq.close();
-    fphotondNdy_vis.close();
-    fphotondNdy_bulkvis.close();
-    fphotondNdy_tot.close();
-
-    for (int order = 1; order < norder; order++) {
-        ostringstream filename_stream_vncosdTdtau_eq;
-        ostringstream filename_stream_vncosdTdtau_vis;
-        ostringstream filename_stream_vncosdTdtau_bulkvis;
-        ostringstream filename_stream_vncosdTdtau_tot;
-        ostringstream filename_stream_vnsindTdtau_eq;
-        ostringstream filename_stream_vnsindTdtau_vis;
-        ostringstream filename_stream_vnsindTdtau_bulkvis;
-        ostringstream filename_stream_vnsindTdtau_tot;
-        filename_stream_vncosdTdtau_eq << path << emissionProcess_name << "_v_"
-                                       << order << "_cos_dTdtau_eq.dat";
-        filename_stream_vncosdTdtau_vis << path << emissionProcess_name << "_v_"
-                                        << order << "_cos_dTdtau_vis.dat";
-        filename_stream_vncosdTdtau_bulkvis << path << emissionProcess_name
-                                            << "_v_" << order
-                                            << "_cos_dTdtau_bulkvis.dat";
-        filename_stream_vncosdTdtau_tot << path << emissionProcess_name << "_v_"
-                                        << order << "_cos_dTdtau_tot.dat";
-        filename_stream_vnsindTdtau_eq << path << emissionProcess_name << "_v_"
-                                       << order << "_sin_dTdtau_eq.dat";
-        filename_stream_vnsindTdtau_vis << path << emissionProcess_name << "_v_"
-                                        << order << "_sin_dTdtau_vis.dat";
-        filename_stream_vnsindTdtau_bulkvis << path << emissionProcess_name
-                                            << "_v_" << order
-                                            << "_sin_dTdtau_bulkvis.dat";
-        filename_stream_vnsindTdtau_tot << path << emissionProcess_name << "_v_"
-                                        << order << "_sin_dTdtau_tot.dat";
-
-        ofstream fphotonvncos_eq(filename_stream_vncosdTdtau_eq.str().c_str());
-        ofstream fphotonvncos_vis(
-            filename_stream_vncosdTdtau_vis.str().c_str());
-        ofstream fphotonvncos_bulkvis(
-            filename_stream_vncosdTdtau_bulkvis.str().c_str());
-        ofstream fphotonvncos_tot(
-            filename_stream_vncosdTdtau_tot.str().c_str());
-        ofstream fphotonvnsin_eq(filename_stream_vnsindTdtau_eq.str().c_str());
-        ofstream fphotonvnsin_vis(
-            filename_stream_vnsindTdtau_vis.str().c_str());
-        ofstream fphotonvnsin_bulkvis(
-            filename_stream_vnsindTdtau_bulkvis.str().c_str());
-        ofstream fphotonvnsin_tot(
-            filename_stream_vnsindTdtau_tot.str().c_str());
-        for (int i = 0; i < nTcut; i++) {
-            for (int j = 0; j < nTaucut; j++) {
-                fphotonvncos_eq << vndTdtau_cos_eq[i][j][order] / dT / dtau
-                                << "    ";
-                fphotonvncos_vis << vndTdtau_cos_vis[i][j][order] / dT / dtau
-                                 << "    ";
-                fphotonvncos_bulkvis
-                    << vndTdtau_cos_bulkvis[i][j][order] / dT / dtau << "    ";
-                fphotonvncos_tot << vndTdtau_cos_tot[i][j][order] / dT / dtau
-                                 << "    ";
-                fphotonvnsin_eq << vndTdtau_sin_eq[i][j][order] / dT / dtau
-                                << "    ";
-                fphotonvnsin_vis << vndTdtau_sin_vis[i][j][order] / dT / dtau
-                                 << "    ";
-                fphotonvnsin_bulkvis
-                    << vndTdtau_sin_bulkvis[i][j][order] / dT / dtau << "    ";
-                fphotonvnsin_tot << vndTdtau_sin_tot[i][j][order] / dT / dtau
-                                 << "    ";
-            }
-            fphotonvncos_eq << endl;
-            fphotonvncos_vis << endl;
-            fphotonvncos_bulkvis << endl;
-            fphotonvncos_tot << endl;
-            fphotonvnsin_eq << endl;
-            fphotonvnsin_vis << endl;
-            fphotonvnsin_bulkvis << endl;
-            fphotonvnsin_tot << endl;
-        }
-        fphotonvncos_eq.close();
-        fphotonvnsin_eq.close();
-        fphotonvncos_vis.close();
-        fphotonvnsin_vis.close();
-        fphotonvncos_bulkvis.close();
-        fphotonvnsin_bulkvis.close();
-        fphotonvncos_tot.close();
-        fphotonvnsin_tot.close();
-    }
-}
-
-void ThermalPhoton::outputPhoton_SpvnpTdxperpdtau(string path) {
-    double dxperp = (xperp_high - xperp_low) / (n_xperp_cut - 1);
-    double dtau = (tau_cut_high - tau_cut_low) / (n_tau_cut_xtau - 1);
-    ostringstream filename_stream_dNdydxperpdtau_eq;
-    ostringstream filename_stream_dNdydxperpdtau_vis;
-    ostringstream filename_stream_dNdydxperpdtau_bulkvis;
-    ostringstream filename_stream_dNdydxperpdtau_tot;
-
-    filename_stream_dNdydxperpdtau_eq << path << emissionProcess_name
-                                      << "_dNdydxperpdtau_eq.dat";
-    filename_stream_dNdydxperpdtau_vis << path << emissionProcess_name
-                                       << "_dNdydxperpdtau_vis.dat";
-    filename_stream_dNdydxperpdtau_bulkvis << path << emissionProcess_name
-                                           << "_dNdydxperpdtau_bulkvis.dat";
-    filename_stream_dNdydxperpdtau_tot << path << emissionProcess_name
-                                       << "_dNdydxperpdtau_tot.dat";
-
-    ofstream fphotondNdy_eq(filename_stream_dNdydxperpdtau_eq.str().c_str());
-    ofstream fphotondNdy_vis(filename_stream_dNdydxperpdtau_vis.str().c_str());
-    ofstream fphotondNdy_bulkvis(
-        filename_stream_dNdydxperpdtau_bulkvis.str().c_str());
-    ofstream fphotondNdy_tot(filename_stream_dNdydxperpdtau_tot.str().c_str());
-
-    for (int i = 0; i < n_xperp_cut; i++) {
-        for (int j = 0; j < n_tau_cut_xtau; j++) {
-            fphotondNdy_eq << dNdydxperpdtau_eq[i][j] / dxperp / dtau << "    ";
-            fphotondNdy_vis << dNdydxperpdtau_vis[i][j] / dxperp / dtau
-                            << "    ";
-            fphotondNdy_bulkvis << dNdydxperpdtau_bulkvis[i][j] / dxperp / dtau
-                                << "    ";
-            fphotondNdy_tot << dNdydxperpdtau_tot[i][j] / dxperp / dtau
-                            << "    ";
-        }
-        fphotondNdy_eq << endl;
-        fphotondNdy_vis << endl;
-        fphotondNdy_bulkvis << endl;
-        fphotondNdy_tot << endl;
-    }
-    fphotondNdy_eq.close();
-    fphotondNdy_vis.close();
-    fphotondNdy_bulkvis.close();
-    fphotondNdy_tot.close();
-
-    for (int order = 1; order < norder; order++) {
-        ostringstream filename_stream_vncosdxperpdtau_eq;
-        ostringstream filename_stream_vncosdxperpdtau_vis;
-        ostringstream filename_stream_vncosdxperpdtau_bulkvis;
-        ostringstream filename_stream_vncosdxperpdtau_tot;
-        ostringstream filename_stream_vnsindxperpdtau_eq;
-        ostringstream filename_stream_vnsindxperpdtau_vis;
-        ostringstream filename_stream_vnsindxperpdtau_bulkvis;
-        ostringstream filename_stream_vnsindxperpdtau_tot;
-        filename_stream_vncosdxperpdtau_eq << path << emissionProcess_name
-                                           << "_v_" << order
-                                           << "_cos_dxperpdtau_eq.dat";
-        filename_stream_vncosdxperpdtau_vis << path << emissionProcess_name
-                                            << "_v_" << order
-                                            << "_cos_dxperpdtau_vis.dat";
-        filename_stream_vncosdxperpdtau_bulkvis
-            << path << emissionProcess_name << "_v_" << order
-            << "_cos_dxperpdtau_bulkvis.dat";
-        filename_stream_vncosdxperpdtau_tot << path << emissionProcess_name
-                                            << "_v_" << order
-                                            << "_cos_dxperpdtau_tot.dat";
-        filename_stream_vnsindxperpdtau_eq << path << emissionProcess_name
-                                           << "_v_" << order
-                                           << "_sin_dxperpdtau_eq.dat";
-        filename_stream_vnsindxperpdtau_vis << path << emissionProcess_name
-                                            << "_v_" << order
-                                            << "_sin_dxperpdtau_vis.dat";
-        filename_stream_vnsindxperpdtau_bulkvis
-            << path << emissionProcess_name << "_v_" << order
-            << "_sin_dxperpdtau_bulkvis.dat";
-        filename_stream_vnsindxperpdtau_tot << path << emissionProcess_name
-                                            << "_v_" << order
-                                            << "_sin_dxperpdtau_tot.dat";
-
-        ofstream fphotonvncos_eq(
-            filename_stream_vncosdxperpdtau_eq.str().c_str());
-        ofstream fphotonvncos_vis(
-            filename_stream_vncosdxperpdtau_vis.str().c_str());
-        ofstream fphotonvncos_bulkvis(
-            filename_stream_vncosdxperpdtau_bulkvis.str().c_str());
-        ofstream fphotonvncos_tot(
-            filename_stream_vncosdxperpdtau_tot.str().c_str());
-        ofstream fphotonvnsin_eq(
-            filename_stream_vnsindxperpdtau_eq.str().c_str());
-        ofstream fphotonvnsin_vis(
-            filename_stream_vnsindxperpdtau_vis.str().c_str());
-        ofstream fphotonvnsin_bulkvis(
-            filename_stream_vnsindxperpdtau_bulkvis.str().c_str());
-        ofstream fphotonvnsin_tot(
-            filename_stream_vnsindxperpdtau_tot.str().c_str());
-        for (int i = 0; i < n_xperp_cut; i++) {
-            for (int j = 0; j < n_tau_cut_xtau; j++) {
-                fphotonvncos_eq
-                    << vndxperpdtau_cos_eq[i][j][order] / dxperp / dtau
-                    << "    ";
-                fphotonvncos_vis
-                    << vndxperpdtau_cos_vis[i][j][order] / dxperp / dtau
-                    << "    ";
-                fphotonvncos_bulkvis
-                    << vndxperpdtau_cos_bulkvis[i][j][order] / dxperp / dtau
-                    << "    ";
-                fphotonvncos_tot
-                    << vndxperpdtau_cos_tot[i][j][order] / dxperp / dtau
-                    << "    ";
-                fphotonvnsin_eq
-                    << vndxperpdtau_sin_eq[i][j][order] / dxperp / dtau
-                    << "    ";
-                fphotonvnsin_vis
-                    << vndxperpdtau_sin_vis[i][j][order] / dxperp / dtau
-                    << "    ";
-                fphotonvnsin_bulkvis
-                    << vndxperpdtau_sin_bulkvis[i][j][order] / dxperp / dtau
-                    << "    ";
-                fphotonvnsin_tot
-                    << vndxperpdtau_sin_tot[i][j][order] / dxperp / dtau
-                    << "    ";
-            }
-            fphotonvncos_eq << endl;
-            fphotonvncos_vis << endl;
-            fphotonvncos_bulkvis << endl;
-            fphotonvncos_tot << endl;
-            fphotonvnsin_eq << endl;
-            fphotonvnsin_vis << endl;
-            fphotonvnsin_bulkvis << endl;
-            fphotonvnsin_tot << endl;
-        }
-        fphotonvncos_eq.close();
-        fphotonvnsin_eq.close();
-        fphotonvncos_vis.close();
-        fphotonvnsin_vis.close();
-        fphotonvncos_bulkvis.close();
-        fphotonvnsin_bulkvis.close();
-        fphotonvncos_tot.close();
-        fphotonvnsin_tot.close();
-    }
-}
-
-//! this function is used the most frequent one,
-//! it needs to be as fast as possible
 void ThermalPhoton::interpolation2D_bilinear(
     double varX, vector<double> &varY, double **Table2D_ptr,
     vector<double> &results) {

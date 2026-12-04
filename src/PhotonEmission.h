@@ -24,7 +24,6 @@ class PhotonEmission {
     int neta;
     int np, nphi, nrapidity;
     int dilepton_nRapidity_, nMInv_;
-    int norder;
 
     double gridDx, gridDy, gridDtau;
     double gridX0, gridY0, gridTau0, gridTauf;
@@ -35,7 +34,6 @@ class PhotonEmission {
 
     HydroReadMode hydro_mode;
     bool include_viscosity;
-    int differential_flag;
     int turn_off_transverse_flow;
     int turn_on_muB_;
     int calHGIdFlag;
@@ -46,19 +44,13 @@ class PhotonEmission {
     std::vector<double> bulkPi_qgp_Tb;
 
     std::vector<double> dilepton_Eq_localrest_Tb;
+    CellRateBuffer cell_rates;
 
-    std::vector<double> dNd2pT_eq;
-    std::vector<double> dNd2pT;
-    double ***dNd2pTdphidy_eq;
-    double **vnpT_cos_eq, **vnpT_sin_eq;
-    double ***dNd2pTdphidy;
-    double **vnpT_cos, **vnpT_sin;
-
-    double dNdy_eq, dNdy_tot;
-    std::vector<double> vn_sin_eq;
-    std::vector<double> vn_cos_eq;
-    std::vector<double> vn_cos_tot;
-    std::vector<double> vn_sin_tot;
+    std::vector<ThermalPhoton *> qgp_channels, hadron_channels,
+        individual_hadrons;
+    void accumulateCell(
+        double temperature, double muB, double tau, double x,
+        const std::vector<double> &volume);
 
     // photon production processes
     std::unique_ptr<ThermalPhoton> photon_QGP_2_to_2;
@@ -82,7 +74,6 @@ class PhotonEmission {
 
   public:
     PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in);
-    ~PhotonEmission();
 
     void set_hydroGridinfo();
     void print_hydroGridinfo();
@@ -90,10 +81,6 @@ class PhotonEmission {
     void calPhotonemission(
         void *hydroinfo_ptr_in, double *eta_ptr, double *etaweight_ptr);
     void calPhotonemission_3d(void *hydroinfo_ptr_in);
-    void calPhoton_total_SpMatrix();
-    void calPhoton_SpvnpT_individualchannel();
-    void calPhoton_total_Spvn();
-    void outputPhoton_total_SpvnpT(std::string);
     void outputPhotonSpvn();
 };
 
