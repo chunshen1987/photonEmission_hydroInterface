@@ -34,6 +34,10 @@ cmake --build build --parallel 4
   Use separate run directories for baseline and modified runs so that
   results remain available for comparison. `utilities/make_plots.py`
   reads a results directory. `utilities/generate_jobs.py` prepares batch jobs.
+- For batch or iEBE-MUSIC integration changes, trace the handoff from the
+  generated stage script through the MUSIC output to this executable and
+  downstream collection. Check launch arguments, working directories,
+  input and output paths, exit statuses, and restart behavior as applicable.
 
 ## Code map
 
@@ -53,14 +57,17 @@ cmake --build build --parallel 4
   registration in `InitializePhotonEmissionRateTables()`, accumulation in
   both applicable paths, inclusion in totals, and output.
 
-## Physics and numerics
+## Scientific correctness and reproducibility
 
-- Trace units and coordinate conventions from the hydro reader through the
-  local-rest-frame rate to the final observable. Use `PhysConsts::hbarC`
-  from `src/data_struct.h` for GeV–fm conversions. Keep momentum rapidity
-  `y` distinct from spacetime rapidity `eta`. Check the metric and tensor
-  conventions in `tensor_trans.*`, the shear-stress normalization for the
-  selected hydro format, and the proper-time Jacobian and quadrature weights.
+- Trace quantities across executable and file boundaries, from the hydro
+  producer through the local-rest-frame rate to the final observable. Verify
+  units, headers, array ordering, coordinate systems, proper-time and grid
+  conventions, and tensor components against both the producer and consumer.
+  Distinguish momentum rapidity `y`, pseudorapidity, and spacetime rapidity
+  `eta_s` (called `eta` in the integration code). Use `PhysConsts::hbarC`
+  from `src/data_struct.h` for GeV–fm conversions. Check the metric and
+  tensor conventions in `tensor_trans.*`, shear-stress normalization,
+  the proper-time Jacobian, and quadrature weights.
 - Treat defaults, rate tables, interpolation and extrapolation policies,
   viscous regulators, and observable normalizations as part of the physics
   model. When changing one, document the motivation, equation or rate-table
@@ -70,7 +77,22 @@ cmake --build build --parallel 4
 - Preserve distinctions between equilibrium, shear, bulk, and total
   contributions. Signed viscous corrections can be physical. Check
   downstream readers before changing output filenames, columns, ordering,
-  or units. Preserve the meaning of existing input files and parameters.
+  or units. Preserve physical defaults, parameter mappings, HDF5 schemas,
+  and observable definitions unless the task calls for a change. Document
+  intended changes in units, normalization, precision, or compatibility.
+- Keep event IDs, seeds, initial conditions, hydro results, and any associated
+  surfaces or particle samples linked across parallel jobs, retries, and
+  checkpoint restores. When changing stochastic workflows, record the
+  seed strategy and distinguish independent hydro events from oversamples
+  of the same event.
+- For collider-data comparisons, record the collision system and
+  `sqrt(s_NN)`, experiment and data reference, centrality definition,
+  kinematic cuts, event and particle weights, observable method, and
+  uncertainty treatment as applicable. Match acceptance and observable
+  definitions before interpreting discrepancies.
+- Record the repository and relevant external revisions, parameter files
+  and overrides, hydro and rate-table identifiers, seed or event range
+  when applicable, and compiler or runtime settings that affect the result.
 - Profile representative cases before optimizing cell or momentum loops.
   Changes to precision, compiler math flags, or reduction order need a
   numerical comparison as well as a timing measurement.
@@ -78,18 +100,52 @@ cmake --build build --parallel 4
 ## Validation
 
 There is no configured test suite. The CMake `unittest` option only controls
-doctest macros. Choose checks that exercise the behavior changed.
+doctest macros.
 
+- Start with the smallest check that exercises the changed behavior. Use
+  temporary run directories, synthetic hydro or HDF5 fixtures, and stub
+  executables for file handoffs and failure paths as appropriate. Use a
+  small fixed-seed run for stochastic workflow integration and an ensemble
+  with stated tolerances and uncertainties for stochastic physics results.
 - Build C++ changes with CMake. For numerical changes, compare baseline and
   modified runs with the same hydro input, rate tables, parameters, and
-  compiler settings. Record the code revision, input and rate-table
-  versions, overrides, and any tolerances used.
+  compiler settings. Check relevant conservation laws, symmetries, limits,
+  or grid and timestep convergence against a suitable reference. State the
+  tolerance and why it is appropriate when reporting agreement.
 - Compare yields and `v_n` separately, using absolute tolerances near zero
   and relative tolerances at meaningful scales. Useful limits include a
   static isotropic medium with vanishing anisotropic harmonics, zero
   viscous fields with equilibrium-only emission, and refinement of an
   affected integration grid. For rate changes, exercise relevant table
   boundaries and both ends of a changed switching window.
-- Cover the boost-invariant and full 3D paths when both are affected.
-  Report the checks actually run and identify any comparison blocked by
-  missing hydro inputs or a reference dataset.
+- Cover the boost-invariant and full 3D paths when both are affected. For
+  workflow changes, exercise the normal generated entry point when available.
+  Check exit status propagation, output contents, and restart behavior.
+  Test missing or partial artifacts when changing recovery or packaging.
+- Follow the existing Python style. Use the applicable YAPF configuration
+  when editing Python in the iEBE-MUSIC integration. Limit formatting to
+  affected files. Report which checks ran and which require external
+  packages, datasets, or cluster resources.
+
+## Investigation reports
+
+- Save a Markdown summary of every investigation under `docs/` before
+  closing the task. Use a descriptive filename such as
+  `docs/YYYY-MM-DD-short-topic.md`. Update the existing report when
+  continuing the same investigation.
+- Create `docs/README.md` when adding the first report. Update it whenever
+  a Markdown note under `docs/` is added, materially revised, renamed, or
+  removed. Keep one short summary and relative link per note.
+- Include the scope, main findings, source paths or references, checks
+  performed, and remaining uncertainties. Include reproduction details
+  and scientific provenance when relevant. Distinguish demonstrated
+  results from code-reading inferences and proposed changes.
+- Link the report in the final response. Keep large event outputs and
+  temporary fixtures out of the repository.
+
+## Git commits
+
+- Give each commit a concise subject and a brief summary of the main
+  changes in the message body.
+- For AI-written commits, put the agent name on the final line of the
+  message body after the summary, for example `AI agent: OpenAI Codex`.
