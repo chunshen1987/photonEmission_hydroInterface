@@ -211,6 +211,14 @@ void DileptonQGPNLO::interp(
             }
         }
     }
+    if (kOverT < koverT_list.front()) {
+        // Preserve the tabulated trace and let the polarization splitting
+        // vanish quadratically at zero spatial momentum.
+        const double isotropic = (2. * resRhoT + resRhoL) / 3.;
+        const double ratio = kOverT / koverT_list.front();
+        resRhoT = isotropic + ratio * ratio * (resRhoT - isotropic);
+        resRhoL = isotropic + ratio * ratio * (resRhoL - isotropic);
+    }
 }
 
 void DileptonQGPNLO::readInEmissionTables(std::string emissionProcess) {
@@ -305,15 +313,30 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
         rT = OPE_rT;
         rL = OPE_rL;
         return 1;
-    } else if (MoverT < M_min - 1e-5) {
-        // use AMY approx. formula if M < M_min
+    } else if (MoverT < M_min) {
         double min_rT, min_rL;
         interp(alphaS, muBoverT, M_min, koverT, min_rT, min_rL);
 
-        double weight = MoverT / M_min;
-        rT = weight * min_rT
-             + (1. - weight) * rhoV_AMY(alphaS, muoverT, koverT) / 2.;
-        rL = weight * min_rL;
+        // AMY Eq. (1.10) is fitted from k/T = 0.2. Below the table's
+        // mass range, use the time-like Born rate at small k and blend
+        // into the real-photon approximation over 0.2 <= k/T <= 0.4.
+        constexpr double amy_min_k = 0.2;
+        constexpr double amy_full_k = 0.4;
+        const double blend = std::max(
+            0., std::min(1., (koverT - amy_min_k) / (amy_full_k - amy_min_k)));
+        double soft_rT = 0.;
+        double soft_rL = 0.;
+        if (blend < 1.) {
+            rho_LO(EoverT, koverT, muoverT, soft_rT, soft_rL);
+        }
+        if (blend > 0.) {
+            soft_rT = (1. - blend) * soft_rT
+                      + blend * rhoV_AMY(alphaS, muoverT, koverT) / 2.;
+            soft_rL *= 1. - blend;
+        }
+        const double weight = MoverT / M_min;
+        rT = weight * min_rT + (1. - weight) * soft_rT;
+        rL = weight * min_rL + (1. - weight) * soft_rL;
         return 1;
     }
 
@@ -336,15 +359,14 @@ void DileptonQGPNLO::getRateFromTable(
     double &rateT, double &rateL) {
     // NB: quantities are defined in the local rest frame, i.e. u_\mu=(1,0,0,0)
 
-    if (E < k) {
-        // skip 'DIS region'
+    const double M2 = MInv * MInv;
+    if (E < k || M2 == 0. || M2 <= 4. * mlsq) {
+        // Space-like and below-threshold pairs do not contribute.
         rateT = 0.;
         rateL = 0.;
         rateTot = 0.;
         return;
     }
-
-    double M2 = MInv * MInv;
 
     // double prefactor = mllFactor(mlsq / M2) * (2. / 3.) * pow(hbarC, -4.)
     //                    * pow(alphaEM, 2.);

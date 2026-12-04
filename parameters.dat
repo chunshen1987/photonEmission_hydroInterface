@@ -5,7 +5,7 @@ hydro_flag = 2                # read in mode for hydro medium
                               # 3: read in binary file output from new MUSIC (on grid)
 hydro_nskip_tau = 1           # read in hydro slice every hydro_nskip_tau 
                               # steps from the medium file
-                              # (only works for hydro_flag = 1)
+                              # (hydro_flag = 1 or 3)
 #
 Xmin = -15.0                  # minimum points along x direction
 dx = 0.3                      # lattice spacing along x direction
@@ -16,7 +16,7 @@ tau_end = 30.0                # emission end time (fm)
 dTau = 0.1                    # lattice spacing along tau direction
 
 neta = 10                     # number of points in eta direction
-eta_i = 0.0                   # beginning value of eta slice
+eta_i = 0.0                   # beginning of eta interval (nonnegative intervals are mirrored)
 eta_f = 3.0                   # end value of eta slice
 
 np = 20                       # number of points for photon momentum
@@ -56,7 +56,7 @@ PhotonemRatetableInfo_Tmin = 0.10   # minimum temperature in the photon rate tab
 PhotonemRatetableInfo_dE = 0.05     # lattice space of energy in the photon rate tables
 PhotonemRatetableInfo_dT = 0.002    # lattice space of temperature in the photon rate tables
 
-HydroinfoVisflag = 1         # determine whether to read in the viscous evolution information
+HydroinfoVisflag = 1         # include viscous photon rates for HDF5 and MUSIC
 HydroinfoBuffersize = 500    # set the buffer size for hydro evolution profile
 
 turn_off_transverse_flow = 0  # flag to turn off transverse flow in the photon calculation

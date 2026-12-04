@@ -2,12 +2,14 @@
 
 #include <stdlib.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "hdf5.h"
 
@@ -511,16 +513,35 @@ void HydroinfoH5::readHydroinfoSingleframe(int frameIdx) {
 
 void HydroinfoH5::readH5Dataset_double(
     hid_t id, string datasetName, double** dset_data) {
-    hid_t dataset_id;
-
-    double temp_data[dimensionX][dimensionY];
-    dataset_id = H5Dopen(id, datasetName.c_str(), H5P_DEFAULT);
-    H5Dread(
-        dataset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-        temp_data);
+    // Prefer the writer's key and accept older files with uppercase pressure.
+    if (datasetName == "P" && H5Lexists(id, "p", H5P_DEFAULT) > 0) {
+        datasetName = "p";
+    }
+    const hid_t dataset_id = H5Dopen(id, datasetName.c_str(), H5P_DEFAULT);
+    if (dataset_id < 0) {
+        cerr << "Cannot open hydro dataset " << datasetName << endl;
+        exit(1);
+    }
+    const hid_t dataspace = H5Dget_space(dataset_id);
+    hsize_t dims[2];
+    if (H5Sget_simple_extent_ndims(dataspace) != 2
+        || H5Sget_simple_extent_dims(dataspace, dims, nullptr) != 2
+        || dims[0] != dimensionX || dims[1] != dimensionY) {
+        cerr << "Invalid dimensions for hydro dataset " << datasetName << endl;
+        exit(1);
+    }
+    H5Sclose(dataspace);
+    vector<double> temp_data(dims[0] * dims[1]);
+    if (H5Dread(
+            dataset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+            temp_data.data())
+        < 0) {
+        cerr << "Cannot read hydro dataset " << datasetName << endl;
+        exit(1);
+    }
     for (unsigned int i = 0; i < dimensionX; i++)
         for (unsigned int j = 0; j < dimensionY; j++)
-            dset_data[i][j] = temp_data[i][j];
+            dset_data[i][j] = temp_data[i * dims[1] + j];
     H5Dclose(dataset_id);
 }
 
@@ -563,8 +584,8 @@ void HydroinfoH5::getHydroinfoOnlattice(
 void HydroinfoH5::getHydroinfo(
     double tau, double x, double y, fluidCell* fluidCellptr) {
     double eps = 1e-10;
-    if (tau < grid_Tau0 || tau > grid_Taumax - eps || x < grid_X0
-        || x > grid_Xmax - eps || y < grid_Y0 || y > grid_Ymax - eps) {
+    if (tau < grid_Tau0 - eps || tau > grid_Taumax + eps || x < grid_X0 - eps
+        || x > grid_Xmax + eps || y < grid_Y0 - eps || y > grid_Ymax + eps) {
         setZero_fluidCell(fluidCellptr);
         return;
     }
@@ -572,15 +593,16 @@ void HydroinfoH5::getHydroinfo(
     double tauInc, xInc, yInc;
     double temp;
 
-    temp = (tau - grid_Tau0) / grid_dTau;
+    temp = std::max(
+        0., std::min(grid_Framenum - 1., (tau - grid_Tau0) / grid_dTau));
     frameIdx = (int)floor(temp);
     tauInc = temp - frameIdx;
 
-    temp = (x - grid_X0) / grid_dx;
+    temp = std::max(0., std::min(dimensionX - 1., (x - grid_X0) / grid_dx));
     xIdx = (int)floor(temp);
     xInc = temp - xIdx;
 
-    temp = (y - grid_Y0) / grid_dy;
+    temp = std::max(0., std::min(dimensionY - 1., (y - grid_Y0) / grid_dy));
     yIdx = (int)floor(temp);
     yInc = temp - yIdx;
 
@@ -649,12 +671,14 @@ void HydroinfoH5::setZero_fluidCell(fluidCell* fluidCellptr) {
 double HydroinfoH5::cubeInterpShell(
     int idx_x, int idx_y, int idx_z, double x, double y, double z,
     double*** dataset) {
+    const int next_x = std::min(idx_x + 1, static_cast<int>(dimensionX) - 1);
+    const int next_y = std::min(idx_y + 1, static_cast<int>(dimensionY) - 1);
+    const int next_z = std::min(idx_z + 1, grid_Framenum - 1);
     double result = cubeInterp(
-        x, y, z, dataset[idx_z][idx_x][idx_y], dataset[idx_z][idx_x + 1][idx_y],
-        dataset[idx_z][idx_x][idx_y + 1], dataset[idx_z][idx_x + 1][idx_y + 1],
-        dataset[idx_z + 1][idx_x][idx_y], dataset[idx_z + 1][idx_x + 1][idx_y],
-        dataset[idx_z + 1][idx_x][idx_y + 1],
-        dataset[idx_z + 1][idx_x + 1][idx_y + 1]);
+        x, y, z, dataset[idx_z][idx_x][idx_y], dataset[idx_z][next_x][idx_y],
+        dataset[idx_z][idx_x][next_y], dataset[idx_z][next_x][next_y],
+        dataset[next_z][idx_x][idx_y], dataset[next_z][next_x][idx_y],
+        dataset[next_z][idx_x][next_y], dataset[next_z][next_x][next_y]);
     return (result);
 }
 

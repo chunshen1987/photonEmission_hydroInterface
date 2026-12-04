@@ -45,6 +45,12 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
     lattice_3D.clear();
     lattice_3D_ideal.clear();
     lattice_new_.clear();
+    idx_map_.clear();
+    nskip_tau = nskip_x = nskip_eta = 1;
+    if (nskip_tau_in < 1) {
+        cerr << "hydro_nskip_tau must be positive." << endl;
+        exit(1);
+    }
 
     // read in setups of the hydro simulation
     hydroWhichHydro = whichHydro;
@@ -289,10 +295,11 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
 
         ixmax = static_cast<int>(2. * hydroXmax / hydroDx + 0.001);
         ietamax = 1;
-        nskip_tau = nskip_tau_in;
 
         hydroDx *= nskip_x;
-        hydroDtau *= nskip_tau;
+        const double stored_dtau = hydroDtau * nskip_tau;
+        nskip_tau = nskip_tau_in;
+        hydroDtau = stored_dtau * nskip_tau;
         hydroDeta *= nskip_eta;
 
         int n_eta = 2;  // there are two slices in eta_s
@@ -390,7 +397,7 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
                 continue;
 
             // print out tau information
-            float tau_local = hydroTau0 + itau_idx * hydroDtau / nskip_tau;
+            float tau_local = hydroTau0 + itau_idx * stored_dtau;
             if ((ik - 1) % (num_fluid_cell_trans * n_eta) == 0) {
                 cout << "read in tau frame: " << itau_idx
                      << " tau_local = " << setprecision(3) << tau_local
@@ -456,10 +463,11 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
         ietamax = 1;
 
         hydroDx *= nskip_x;
-        hydroDtau *= nskip_tau;
+        const double stored_dtau = hydroDtau * nskip_tau;
+        nskip_tau = nskip_tau_in;
+        hydroDtau = stored_dtau * nskip_tau;
         hydroDeta *= nskip_eta;
 
-        nskip_tau = nskip_tau_in;
         ixmax = static_cast<int>(2. * hydroXmax / hydroDx + 0.001);
 
         int n_eta = 1;
@@ -568,7 +576,7 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
                 continue;
 
             // print out tau information
-            float tau_local = hydroTau0 + itau_idx * hydroDtau / nskip_tau;
+            float tau_local = hydroTau0 + itau_idx * stored_dtau;
             if ((ik - 1) % (num_fluid_cell_trans * n_eta) == 0) {
                 cout << "read in tau frame: " << itau_idx
                      << " tau_local = " << setprecision(3) << tau_local
@@ -786,6 +794,7 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
             newCell.ieta = static_cast<int>(cell_info[3]);
             newCell.temperature = cell_info[6];
             newCell.cs2 = cell_info[7];
+            newCell.enthalpy = cell_info[4] + cell_info[5];
             newCell.ux = cell_info[8];
             newCell.uy = cell_info[9];
             newCell.uz = cell_info[10];
@@ -847,15 +856,15 @@ void Hydroinfo_MUSIC::readHydroData(int whichHydro, int nskip_tau_in) {
             static_cast<int>((hydroTauMax - hydroTau0) / hydroDtau + 0.001);
     }
     if (whichHydro == 8 || whichHydro == 9) {
-        hydroTauMax =
-            (hydroTau0
-             + hydroDtau
-                   * static_cast<int>(
-                       static_cast<float>(lattice_2D.size())
-                           / ((2. * hydroXmax / hydroDx)
-                              * (2. * hydroXmax / hydroDx))
-                       - 1));
-        itaumax = static_cast<int>((hydroTauMax - hydroTau0) / hydroDtau);
+        const size_t cells_per_frame = static_cast<size_t>(ixmax) * ixmax;
+        if (cells_per_frame == 0 || lattice_2D.empty()
+            || lattice_2D.size() % cells_per_frame != 0) {
+            cerr << "MUSIC evolution does not contain complete hydro frames."
+                 << endl;
+            exit(1);
+        }
+        itaumax = static_cast<int>(lattice_2D.size() / cells_per_frame) - 1;
+        hydroTauMax = hydroTau0 + hydroDtau * itaumax;
     }
 
     cout << "hydro_tau0 = " << hydroTau0 << " fm" << endl;
@@ -1203,6 +1212,8 @@ void Hydroinfo_MUSIC::getHydroValues(
         info->vz = uz / ut;
         info->temperature = HydroCell3DnewInterp.temperature;
         info->muB = HydroCell3DnewInterp.muB;
+        info->bulkEnthalpy = HydroCell3DnewInterp.enthalpy;
+        info->cs2 = HydroCell3DnewInterp.cs2;
         info->ed = 1.0;
         info->sd = 0.0;
         info->pressure = 0.0;

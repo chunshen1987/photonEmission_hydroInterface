@@ -26,6 +26,13 @@ using ARSENAL::deleteA2DMatrix;
 using ARSENAL::deleteA3DMatrix;
 using ARSENAL::deleteA5DMatrix;
 
+namespace {
+double restricted_total_rate(double eq, double shear, double bulk) {
+    const double correction = shear + bulk;
+    return eq + std::max(-eq, std::min(eq, correction));
+}
+}  // namespace
+
 ThermalPhoton::ThermalPhoton(
     std::shared_ptr<ParameterReader> paraRdr_in, std::string emissionProcess) {
     paraRdr = paraRdr_in;
@@ -558,7 +565,9 @@ void ThermalPhoton::calThermalPhotonemission_3d(
                 dNd2pTdphidy_bulkvis_deltaf_restricted[l][m][k] +=
                     (temp_eq_sum + temp_bulkvis_deltaf_restricted_sum);
                 dNd2pTdphidy_tot[l][m][k] +=
-                    (temp_eq_sum + temp_vis_sum + temp_bulkvis_sum);
+                    restricted_total_rate(
+                        em_eqrate[idx], em_visrate[idx], em_bulkvis[idx])
+                    * volfrac;
                 idx++;
             }
         }
@@ -590,9 +599,15 @@ void ThermalPhoton::calThermalPhotonemission(
                 temp_eq_sum = 0.0;
                 temp_vis_sum = 0.0;
                 temp_bulkvis_sum = 0.0;
+                double temp_total_sum = 0.;
                 temp_vis_deltaf_restricted_sum = 0.0;
                 temp_bulkvis_deltaf_restricted_sum = 0.0;
                 for (int i = 0; i < static_cast<int>(volume.size()); i++) {
+                    const int point = idx + i * n_pt_point;
+                    temp_total_sum += restricted_total_rate(
+                                          em_eqrate[point], em_visrate[point],
+                                          em_bulkvis[point])
+                                      * volume[i] * fraction;
                     double local_eq = em_eqrate[idx + i * n_pt_point];
                     double local_vis = em_visrate[idx + i * n_pt_point];
                     double local_bulk = em_bulkvis[idx + i * n_pt_point];
@@ -620,8 +635,7 @@ void ThermalPhoton::calThermalPhotonemission(
                 dNd2pTdphidy_bulkvis[l][m][k] += temp_eq_sum + temp_bulkvis_sum;
                 dNd2pTdphidy_bulkvis_deltaf_restricted[l][m][k] +=
                     temp_eq_sum + temp_bulkvis_deltaf_restricted_sum;
-                dNd2pTdphidy_tot[l][m][k] +=
-                    temp_eq_sum + temp_vis_sum + temp_bulkvis_sum;
+                dNd2pTdphidy_tot[l][m][k] += temp_total_sum;
                 idx++;
             }
         }
@@ -667,7 +681,13 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau(
                 temp_eq_sum = 0.0;
                 temp_vis_sum = 0.0;
                 temp_bulkvis_sum = 0.0;
+                double temp_total_sum = 0.;
                 for (int i = 0; i < static_cast<int>(volume.size()); i++) {
+                    const int point = idx + i * n_pt_point;
+                    temp_total_sum += restricted_total_rate(
+                                          em_eqrate[point], em_visrate[point],
+                                          em_bulkvis[point])
+                                      * volume[i] * fraction;
                     temp_eq_sum +=
                         em_eqrate[idx + i * n_pt_point] * volume[i] * fraction;
                     temp_vis_sum +=
@@ -681,7 +701,7 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau(
                 dNd2pTdphidydTdtau_bulkvis[idx_T][idx_tau][l][m][k] +=
                     (temp_eq_sum + temp_bulkvis_sum);
                 dNd2pTdphidydTdtau_tot[idx_T][idx_tau][l][m][k] +=
-                    (temp_eq_sum + temp_vis_sum + temp_bulkvis_sum);
+                    temp_total_sum;
                 idx++;
             }
         }
@@ -731,7 +751,9 @@ void ThermalPhoton::calThermalPhotonemissiondTdtau_3d(
                 dNd2pTdphidydTdtau_bulkvis[idx_T][idx_tau][l][m][k] +=
                     (temp_eq_sum + temp_bulkvis_sum);
                 dNd2pTdphidydTdtau_tot[idx_T][idx_tau][l][m][k] +=
-                    (temp_eq_sum + temp_vis_sum + temp_bulkvis_sum);
+                    restricted_total_rate(
+                        em_eqrate[idx], em_visrate[idx], em_bulkvis[idx])
+                    * volfrac;
                 idx++;
             }
         }
@@ -776,7 +798,13 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
                 temp_eq_sum = 0.0;
                 temp_vis_sum = 0.0;
                 temp_bulkvis_sum = 0.0;
+                double temp_total_sum = 0.;
                 for (int i = 0; i < static_cast<int>(volume.size()); i++) {
+                    const int point = idx + i * n_pt_point;
+                    temp_total_sum += restricted_total_rate(
+                                          em_eqrate[point], em_visrate[point],
+                                          em_bulkvis[point])
+                                      * volume[i] * fraction;
                     temp_eq_sum +=
                         em_eqrate[idx + i * n_pt_point] * volume[i] * fraction;
                     temp_vis_sum +=
@@ -791,7 +819,7 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau(
                 dNd2pTdphidydxperpdtau_bulkvis[idx_xperp][idx_tau][l][m][k] +=
                     temp_eq_sum + temp_bulkvis_sum;
                 dNd2pTdphidydxperpdtau_tot[idx_xperp][idx_tau][l][m][k] +=
-                    temp_eq_sum + temp_vis_sum + temp_bulkvis_sum;
+                    temp_total_sum;
                 idx++;
             }
         }
@@ -841,7 +869,9 @@ void ThermalPhoton::calThermalPhotonemissiondxperpdtau_3d(
                 dNd2pTdphidydxperpdtau_bulkvis[idx_xperp][idx_tau][l][m][k] +=
                     temp_eq_sum + temp_bulkvis_sum;
                 dNd2pTdphidydxperpdtau_tot[idx_xperp][idx_tau][l][m][k] +=
-                    temp_eq_sum + temp_vis_sum + temp_bulkvis_sum;
+                    restricted_total_rate(
+                        em_eqrate[idx], em_visrate[idx], em_bulkvis[idx])
+                    * volfrac;
                 idx++;
             }
         }
@@ -1603,11 +1633,15 @@ void ThermalPhoton::update_rates_with_polyakov_suppression() {
 }
 
 double ThermalPhoton::get_polyakov_suppression_factor(double T_in_GeV) {
-    double T_in_MeV = T_in_GeV * 1e3;
     const double a = 1.49201e-9;
     const double b = -7.48088e-7;
     const double c = -0.000480142;
     const double d = 0.420208;
+    // Continue at the fit's plateau once the color shift reaches its minimum.
+    // Extending the polynomial beyond that point reverses the physical trend.
+    static const double turnover_MeV =
+        (-b + std::sqrt(b * b - 3. * a * c)) / (3. * a);
+    const double T_in_MeV = std::min(T_in_GeV * 1e3, turnover_MeV);
     double Qratio =
         a * pow(T_in_MeV, 3) + b * T_in_MeV * T_in_MeV + c * T_in_MeV + d;
     double f_suppression = 10. / 3. * Qratio * Qratio - 4 * Qratio + 1;

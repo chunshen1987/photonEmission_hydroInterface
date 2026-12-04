@@ -34,6 +34,7 @@ class PhotonEmission {
     double T_cuthigh, T_cutlow;
 
     int hydro_flag;
+    bool include_viscosity;
     int differential_flag;
     int turn_off_transverse_flow;
     int turn_on_muB_;
@@ -42,6 +43,7 @@ class PhotonEmission {
     std::vector<double> Eq_localrest_Tb;
     std::vector<double> pi_photon_Tb;
     std::vector<double> bulkPi_Tb;
+    std::vector<double> bulkPi_qgp_Tb;
 
     std::vector<double> dilepton_Eq_localrest_Tb;
 

@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -35,6 +37,24 @@ namespace {
 double normalize_harmonic(double moment, double yield) {
     return yield == 0. ? 0. : moment / yield;
 }
+
+double mode12_qgp_bulk_input(double bulk_over_enthalpy, double cs2) {
+    if (bulk_over_enthalpy == 0.) return 0.;
+    const double conformality = 1. / 3. - cs2;
+    if (std::abs(conformality) <= std::numeric_limits<float>::epsilon()) {
+        std::cerr << "Nonzero MUSIC bulk pressure with conformal sound speed "
+                     "cannot be normalized for the QGP photon table."
+                  << std::endl;
+        std::exit(EXIT_FAILURE);
+    }
+    // Follow the sign convention of the bundled QGP table and legacy reader.
+    return bulk_over_enthalpy / (15. * conformality);
+}
+
+double mode12_hadronic_bulk_input(double bulk_over_enthalpy, double enthalpy) {
+    // MUSIC supplies e + P in GeV/fm^3. The hadronic tables use Pi in fm^-4.
+    return bulk_over_enthalpy * enthalpy / PhysConsts::hbarC;
+}
 }  // namespace
 
 PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
@@ -42,6 +62,7 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
     output_path = "results/";
 
     hydro_flag = paraRdr->getVal("hydro_flag");
+    include_viscosity = paraRdr->getVal("HydroinfoVisflag", 1) == 1;
     differential_flag = paraRdr->getVal("differential_flag");
     turn_off_transverse_flow = paraRdr->getVal("turn_off_transverse_flow");
     turn_on_muB_ = static_cast<int>(paraRdr->getVal("turn_on_muB", 1));
@@ -282,57 +303,35 @@ void PhotonEmission::calPhotonemission(
         MInv[j] = dilepton_QGPLO->getDileptonMinv(j);
     }
 
-    // eta integration grids for the boost-invariant medium. The emission at
-    // rapidity y from a cell at eta depends only on y - eta, so integrating
-    // eta over [-eta_f, eta_f] needs f(y - eta) + f(y + eta) for each node
-    // eta in [0, eta_f]. Only for y = 0 do the two terms coincide, and the
-    // cheaper 2 * f(y - eta) is exact.
-    auto build_eta_grid = [&](bool y_is_zero, std::vector<double> &eta,
-                              std::vector<double> &weight) {
+    // Keep the historical mirrored half-range for nonnegative eta_i.
+    // A signed interval is integrated as supplied. Evaluate both halves
+    // explicitly because shear terms odd in y - eta need to cancel.
+    std::vector<double> eta(eta_ptr, eta_ptr + neta);
+    std::vector<double> eta_weight(etaweight_ptr, etaweight_ptr + neta);
+    if (paraRdr->getVal("eta_i") >= 0.) {
         for (int k = 0; k < neta; k++) {
-            if (y_is_zero) {
-                eta.push_back(eta_ptr[k]);
-                weight.push_back(2. * etaweight_ptr[k]);
-            } else {
-                eta.push_back(eta_ptr[k]);
-                weight.push_back(etaweight_ptr[k]);
-                eta.push_back(-eta_ptr[k]);
-                weight.push_back(etaweight_ptr[k]);
-            }
+            eta.push_back(-eta_ptr[k]);
+            eta_weight.push_back(etaweight_ptr[k]);
         }
-    };
-    bool photon_y_is_zero = true;
-    for (int k = 0; k < nrapidity; k++) {
-        if (std::abs(y_q[k]) > 1e-12) photon_y_is_zero = false;
     }
-    bool dilepton_y_is_zero = true;
-    for (int k = 0; k < dilepton_nRapidity_; k++) {
-        if (std::abs(dilepton_y[k]) > 1e-12) dilepton_y_is_zero = false;
-    }
-    std::vector<double> eta_photon, etaweight_photon;
-    std::vector<double> eta_dilepton, etaweight_dilepton;
-    build_eta_grid(photon_y_is_zero, eta_photon, etaweight_photon);
-    build_eta_grid(dilepton_y_is_zero, eta_dilepton, etaweight_dilepton);
-    const int neta_photon = static_cast<int>(eta_photon.size());
-    const int neta_dilepton = static_cast<int>(eta_dilepton.size());
+    const int eta_count = static_cast<int>(eta.size());
 
     double e_local, p_local, temp_local, vx_local, vy_local;
     double vz_local = 0.;
-    double bulkPi_local = 0.;
     double tau_local = 1.;
-    std::vector<double> volume(neta_photon, 0);
-    std::vector<double> volume_dilepton(neta_dilepton, 0);
+    std::vector<double> volume(eta_count, 0);
     double **pi_tensor_lab = createA2DMatrix(4, 4, 0.);
 
     fluidCell *fluidCellptr = new fluidCell;
 
-    const int Eqtb_length = neta_photon * nrapidity * np * nphi;
+    const int Eqtb_length = eta_count * nrapidity * np * nphi;
     Eq_localrest_Tb.resize(Eqtb_length, 0);
     pi_photon_Tb.resize(Eqtb_length, 0);
     bulkPi_Tb.resize(Eqtb_length, 0);
+    bulkPi_qgp_Tb.resize(Eqtb_length, 0);
 
     const int dileptonEqtb_length =
-        neta_dilepton * dilepton_nRapidity_ * np * nphi * nMInv_;
+        eta_count * dilepton_nRapidity_ * np * nphi * nMInv_;
     dilepton_Eq_localrest_Tb.resize(dileptonEqtb_length, 0);
 
     // main loop begins ...
@@ -358,11 +357,8 @@ void PhotonEmission::calPhotonemission(
         // volume element: tau*dtau*dx*dy*deta
         // (the eta weights include the symmetry factor where applicable)
         const double volume_base = tau_local * gridDx * gridDy * gridDtau;
-        for (int k = 0; k < neta_photon; k++) {
-            volume[k] = volume_base * etaweight_photon[k];
-        }
-        for (int k = 0; k < neta_dilepton; k++) {
-            volume_dilepton[k] = volume_base * etaweight_dilepton[k];
+        for (int k = 0; k < eta_count; k++) {
+            volume[k] = volume_base * eta_weight[k];
         }
 
         // loops over the transverse plane
@@ -406,10 +402,26 @@ void PhotonEmission::calPhotonemission(
 
                 for (int mu = 0; mu < 4; mu++) {
                     for (int nu = 0; nu < 4; nu++) {
-                        pi_tensor_lab[mu][nu] = fluidCellptr->pi[mu][nu];
+                        pi_tensor_lab[mu][nu] =
+                            include_viscosity ? fluidCellptr->pi[mu][nu] : 0.;
                     }
                 }
-                bulkPi_local = fluidCellptr->bulkPi;
+                const double bulk_input =
+                    include_viscosity ? fluidCellptr->bulkPi : 0.;
+                double hg_bulk = bulk_input;
+                double qgp_bulk = bulk_input;
+                if (hydro_flag == 2) {
+                    if (temp_local > T_sw_low) {
+                        qgp_bulk = mode12_qgp_bulk_input(
+                            bulk_input, fluidCellptr->cs2);
+                    }
+                    if (temp_local <= T_sw_high) {
+                        hg_bulk = mode12_hadronic_bulk_input(
+                            bulk_input, fluidCellptr->bulkEnthalpy);
+                    }
+                }
+                std::fill(bulkPi_Tb.begin(), bulkPi_Tb.end(), hg_bulk);
+                std::fill(bulkPi_qgp_Tb.begin(), bulkPi_qgp_Tb.end(), qgp_bulk);
 
                 getTransverseflow_u_mu_low(
                     flow_u_mu_low, vx_local, vy_local, vz_local);
@@ -417,8 +429,8 @@ void PhotonEmission::calPhotonemission(
                 int idx_Tb = 0;
                 int idx_Tb_dilepton = 0;
                 double prefactor_pimunu = 1. / (2. * (e_local + p_local));
-                for (int jj = 0; jj < neta_photon; jj++) {
-                    double eta_local = eta_photon[jj];
+                for (int jj = 0; jj < eta_count; jj++) {
+                    double eta_local = eta[jj];
 
                     // photon momentum loops
                     for (int k = 0; k < nrapidity; k++) {
@@ -456,15 +468,14 @@ void PhotonEmission::calPhotonemission(
                                 Eq_localrest_Tb[idx_Tb] = Eq_localrest_temp;
                                 pi_photon_Tb[idx_Tb] =
                                     pi_photon * prefactor_pimunu;
-                                bulkPi_Tb[idx_Tb] = bulkPi_local;
                                 idx_Tb++;
                             }
                         }
                     }
                 }
 
-                for (int jj = 0; jj < neta_dilepton; jj++) {
-                    double eta_local = eta_dilepton[jj];
+                for (int jj = 0; jj < eta_count; jj++) {
+                    double eta_local = eta[jj];
 
                     // dilepton momentum loops
                     for (int im = 0; im < nMInv_; im++) {
@@ -501,35 +512,35 @@ void PhotonEmission::calPhotonemission(
                 if (temp_local > T_sw_high) {  // QGP emission
                     double QGP_fraction = 1.0;
                     photon_QGP_2_to_2->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
+                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, idx_Tb,
                         temp_local, volume, QGP_fraction, muB_local);
                     photon_QGP_collinear->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
+                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, idx_Tb,
                         temp_local, volume, QGP_fraction, muB_local);
                     dilepton_QGPLO->calThermalDileptonemission(
                         dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume_dilepton, QGP_fraction, muB_local);
+                        volume, QGP_fraction, muB_local);
                     dilepton_QGPNLO->calThermalDileptonemission(
                         dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume_dilepton, QGP_fraction, muB_local);
+                        volume, QGP_fraction, muB_local);
                     if (differential_flag == 1 || differential_flag >= 10) {
                         photon_QGP_2_to_2->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, tau_local, volume, QGP_fraction,
+                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
+                            idx_Tb, temp_local, tau_local, volume, QGP_fraction,
                             muB_local);
                         photon_QGP_collinear->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, tau_local, volume, QGP_fraction,
+                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
+                            idx_Tb, temp_local, tau_local, volume, QGP_fraction,
                             muB_local);
                     }
                     if (differential_flag == 2 || differential_flag >= 10) {
                         photon_QGP_2_to_2->calThermalPhotonemissiondxperpdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, x_local, tau_local, volume,
+                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
+                            idx_Tb, temp_local, x_local, tau_local, volume,
                             QGP_fraction, muB_local);
                         photon_QGP_collinear
                             ->calThermalPhotonemissiondxperpdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
+                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
                                 idx_Tb, temp_local, x_local, tau_local, volume,
                                 QGP_fraction, muB_local);
                     }
@@ -538,17 +549,17 @@ void PhotonEmission::calPhotonemission(
                         ((temp_local - T_sw_low) / (T_sw_high - T_sw_low));
                     double HG_fraction = 1. - QGP_fraction;
                     photon_QGP_2_to_2->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
+                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, idx_Tb,
                         temp_local, volume, QGP_fraction, muB_local);
                     photon_QGP_collinear->calThermalPhotonemission(
-                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
+                        Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, idx_Tb,
                         temp_local, volume, QGP_fraction, muB_local);
                     dilepton_QGPLO->calThermalDileptonemission(
                         dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume_dilepton, QGP_fraction, muB_local);
+                        volume, QGP_fraction, muB_local);
                     dilepton_QGPNLO->calThermalDileptonemission(
                         dilepton_Eq_localrest_Tb, idx_Tb_dilepton, temp_local,
-                        volume_dilepton, QGP_fraction, muB_local);
+                        volume, QGP_fraction, muB_local);
                     photon_HG_meson->calThermalPhotonemission(
                         Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
                         temp_local, volume, HG_fraction, muB_local);
@@ -563,12 +574,12 @@ void PhotonEmission::calPhotonemission(
                         temp_local, volume, HG_fraction, muB_local);
                     if (differential_flag == 1 || differential_flag >= 10) {
                         photon_QGP_2_to_2->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, tau_local, volume, QGP_fraction,
+                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
+                            idx_Tb, temp_local, tau_local, volume, QGP_fraction,
                             muB_local);
                         photon_QGP_collinear->calThermalPhotonemissiondTdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, tau_local, volume, QGP_fraction,
+                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
+                            idx_Tb, temp_local, tau_local, volume, QGP_fraction,
                             muB_local);
                         photon_HG_meson->calThermalPhotonemissiondTdtau(
                             Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
@@ -591,12 +602,12 @@ void PhotonEmission::calPhotonemission(
                     }
                     if (differential_flag == 2 || differential_flag >= 10) {
                         photon_QGP_2_to_2->calThermalPhotonemissiondxperpdtau(
-                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, idx_Tb,
-                            temp_local, x_local, tau_local, volume,
+                            Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
+                            idx_Tb, temp_local, x_local, tau_local, volume,
                             QGP_fraction, muB_local);
                         photon_QGP_collinear
                             ->calThermalPhotonemissiondxperpdtau(
-                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb,
+                                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb,
                                 idx_Tb, temp_local, x_local, tau_local, volume,
                                 QGP_fraction, muB_local);
                         photon_HG_meson->calThermalPhotonemissiondxperpdtau(
@@ -778,6 +789,7 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
     Eq_localrest_Tb.resize(Eqtb_length, 0);
     pi_photon_Tb.resize(Eqtb_length, 0);
     bulkPi_Tb.resize(Eqtb_length, 0);
+    bulkPi_qgp_Tb.resize(Eqtb_length, 0);
 
     const int dileptonEqtb_length = dilepton_nRapidity_ * np * nphi * nMInv_;
     dilepton_Eq_localrest_Tb.resize(dileptonEqtb_length, 0);
@@ -857,7 +869,17 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
             }
         }
 
-        double bulkPi_local = fluidCellptr.bulkPi;
+        const double bulk_input = include_viscosity ? fluidCellptr.bulkPi : 0.;
+        if (temp_local > T_sw_low) {
+            const double qgp_bulk =
+                mode12_qgp_bulk_input(bulk_input, fluidCellptr.cs2);
+            std::fill(bulkPi_qgp_Tb.begin(), bulkPi_qgp_Tb.end(), qgp_bulk);
+        }
+        if (temp_local <= T_sw_high) {
+            const double hg_bulk =
+                mode12_hadronic_bulk_input(bulk_input, fluidCellptr.enthalpy);
+            std::fill(bulkPi_Tb.begin(), bulkPi_Tb.end(), hg_bulk);
+        }
 
         flow_u_mu_low[0] = ut;
         flow_u_mu_low[1] = -ux;
@@ -899,8 +921,8 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
                          + p_lab_local[3] * p_lab_local[3] * pi_tz[3][3]);
 
                     Eq_localrest_Tb[idx_Tb] = Eq_localrest_temp;
-                    pi_photon_Tb[idx_Tb] = pi_photon * prefactor_pimunu;
-                    bulkPi_Tb[idx_Tb] = bulkPi_local;
+                    pi_photon_Tb[idx_Tb] =
+                        include_viscosity ? pi_photon * prefactor_pimunu : 0.;
                     idx_Tb++;
                 }
             }
@@ -938,11 +960,11 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
         if (temp_local > T_sw_high) {  // QGP emission
             double QGP_fraction = 1.0;
             photon_QGP_2_to_2->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, QGP_fraction);
+                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
+                muB_local, volume, QGP_fraction);
             photon_QGP_collinear->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, QGP_fraction);
+                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
+                muB_local, volume, QGP_fraction);
             dilepton_QGPLO->calThermalDileptonemission_3d(
                 dilepton_Eq_localrest_Tb, temp_local, muB_local, volume,
                 QGP_fraction);
@@ -951,18 +973,18 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
                 QGP_fraction);
             if (differential_flag == 1 || differential_flag >= 10) {
                 photon_QGP_2_to_2->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
+                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
                     muB_local, tau_local, volume, QGP_fraction);
                 photon_QGP_collinear->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
+                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
                     muB_local, tau_local, volume, QGP_fraction);
             }
             if (differential_flag == 2 || differential_flag >= 10) {
                 photon_QGP_2_to_2->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
+                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
                     muB_local, x_local, tau_local, volume, QGP_fraction);
                 photon_QGP_collinear->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
+                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
                     muB_local, x_local, tau_local, volume, QGP_fraction);
             }
         } else if (temp_local > T_sw_low) {  // QGP and HG emission
@@ -970,11 +992,11 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
                 ((temp_local - T_sw_low) / (T_sw_high - T_sw_low));
             double HG_fraction = 1. - QGP_fraction;
             photon_QGP_2_to_2->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, QGP_fraction);
+                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
+                muB_local, volume, QGP_fraction);
             photon_QGP_collinear->calThermalPhotonemission_3d(
-                Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local, muB_local,
-                volume, QGP_fraction);
+                Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
+                muB_local, volume, QGP_fraction);
             dilepton_QGPLO->calThermalDileptonemission_3d(
                 dilepton_Eq_localrest_Tb, temp_local, muB_local, volume,
                 QGP_fraction);
@@ -995,10 +1017,10 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
                 volume, HG_fraction);
             if (differential_flag == 1 || differential_flag >= 10) {
                 photon_QGP_2_to_2->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
+                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
                     muB_local, tau_local, volume, QGP_fraction);
                 photon_QGP_collinear->calThermalPhotonemissiondTdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
+                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
                     muB_local, tau_local, volume, QGP_fraction);
                 photon_HG_meson->calThermalPhotonemissiondTdtau_3d(
                     Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
@@ -1015,10 +1037,10 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
             }
             if (differential_flag == 2 || differential_flag >= 10) {
                 photon_QGP_2_to_2->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
+                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
                     muB_local, x_local, tau_local, volume, QGP_fraction);
                 photon_QGP_collinear->calThermalPhotonemissiondxperpdtau_3d(
-                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,
+                    Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temp_local,
                     muB_local, x_local, tau_local, volume, QGP_fraction);
                 photon_HG_meson->calThermalPhotonemissiondxperpdtau_3d(
                     Eq_localrest_Tb, pi_photon_Tb, bulkPi_Tb, temp_local,

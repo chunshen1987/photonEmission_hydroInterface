@@ -14,6 +14,7 @@ struct fluidCell {
     float pi[4][4];
     float bulkPi;
     float muB;
+    float bulkEnthalpy, cs2;  // mode 12 transport inputs
 };
 
 class fluidCell_2D {
@@ -174,6 +175,7 @@ class fluidCell_3D_new {
     float uy = 0;
     float uz = 0;
     float cs2 = 0;
+    float enthalpy = 0.;  // GeV/fm^3
     float muB = 0;
     // the shear stress tensor are already divided by e+P
     float pi11 = 0;
@@ -190,6 +192,7 @@ class fluidCell_3D_new {
         res.uy = uy + obj.uy;
         res.uz = uz + obj.uz;
         res.cs2 = cs2 + obj.cs2;
+        res.enthalpy = enthalpy + obj.enthalpy;
         res.muB = muB + obj.muB;
         res.pi11 = pi11 + obj.pi11;
         res.pi12 = pi12 + obj.pi12;
@@ -207,6 +210,7 @@ class fluidCell_3D_new {
         res.uy = uy * a;
         res.uz = uz * a;
         res.cs2 = cs2 * a;
+        res.enthalpy = enthalpy * a;
         res.muB = muB * a;
         res.pi11 = pi11 * a;
         res.pi12 = pi12 * a;
