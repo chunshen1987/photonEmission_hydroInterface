@@ -61,7 +61,8 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
     paraRdr = paraRdr_in;
     output_path = "results/";
 
-    hydro_flag = paraRdr->getVal("hydro_flag");
+    hydro_mode = static_cast<HydroReadMode>(
+        static_cast<int>(paraRdr->getVal("hydro_flag")));
     include_viscosity = paraRdr->getVal("HydroinfoVisflag", 1) == 1;
     differential_flag = paraRdr->getVal("differential_flag");
     turn_off_transverse_flow = paraRdr->getVal("turn_off_transverse_flow");
@@ -270,9 +271,9 @@ void PhotonEmission::calPhotonemission(
     // compute thermal EM emission from a boost-invariant 2+1D medium
     HydroinfoH5 *hydroinfo_h5_ptr = nullptr;
     Hydroinfo_MUSIC *hydroinfo_MUSIC_ptr = nullptr;
-    if (hydro_flag == 0) {
+    if (hydro_mode == HydroReadMode::Hdf5) {
         hydroinfo_h5_ptr = reinterpret_cast<HydroinfoH5 *>(hydroinfo_ptr_in);
-    } else if (hydro_flag > 0 && hydro_flag < 4) {
+    } else if (hydro_mode == HydroReadMode::Music) {
         hydroinfo_MUSIC_ptr =
             reinterpret_cast<Hydroinfo_MUSIC *>(hydroinfo_ptr_in);
     }
@@ -336,10 +337,10 @@ void PhotonEmission::calPhotonemission(
 
     // main loop begins ...
     // loop over time frame
-    const double hydro_tau_min = hydro_flag == 0
+    const double hydro_tau_min = hydro_mode == HydroReadMode::Hdf5
                                      ? hydroinfo_h5_ptr->getHydrogridTau0()
                                      : hydroinfo_MUSIC_ptr->get_hydro_tau0();
-    const double hydro_tau_max = hydro_flag == 0
+    const double hydro_tau_max = hydro_mode == HydroReadMode::Hdf5
                                      ? hydroinfo_h5_ptr->getHydrogridTaumax()
                                      : hydroinfo_MUSIC_ptr->get_hydro_tau_max();
     // Preserve the sampling grid and allow for rounding in the hydro header.
@@ -367,10 +368,10 @@ void PhotonEmission::calPhotonemission(
             for (int j = 0; j < gridNy; j++) {
                 double y_local = gridY0 + j * gridDy;
 
-                if (hydro_flag == 0) {
+                if (hydro_mode == HydroReadMode::Hdf5) {
                     hydroinfo_h5_ptr->getHydroinfo(
                         tau_local, x_local, y_local, fluidCellptr);
-                } else if (hydro_flag > 0 && hydro_flag < 4) {
+                } else if (hydro_mode == HydroReadMode::Music) {
                     // for boost-invariant calculations
                     // only get medium at eta = 0
                     hydroinfo_MUSIC_ptr->getHydroValues(
@@ -410,7 +411,7 @@ void PhotonEmission::calPhotonemission(
                     include_viscosity ? fluidCellptr->bulkPi : 0.;
                 double hg_bulk = bulk_input;
                 double qgp_bulk = bulk_input;
-                if (hydro_flag == 2) {
+                if (hydro_mode == HydroReadMode::Music) {
                     if (temp_local > T_sw_low) {
                         qgp_bulk = mode12_qgp_bulk_input(
                             bulk_input, fluidCellptr->cs2);
@@ -780,8 +781,7 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
     double dx = hydroinfo_MUSIC_ptr->get_hydro_dx();
     double dy = hydroinfo_MUSIC_ptr->get_hydro_dy();
     double deta = hydroinfo_MUSIC_ptr->get_hydro_deta();
-    // double eta_max = hydroinfo_MUSIC_ptr->get_hydro_eta_max();
-    double X_max = hydroinfo_MUSIC_ptr->get_hydro_x_max();
+    const double x_min = hydroinfo_MUSIC_ptr->get_hydro_x_min();
     // Mode 12 stores the spacings of the output grid after subsampling.
     const double volume_base = dtau * dx * dy * deta;
 
@@ -800,10 +800,10 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
 
     // main loop begins ...
     // loop over all fluid cells
-    long int number_of_cells =
+    const std::size_t number_of_cells =
         (hydroinfo_MUSIC_ptr->get_number_of_fluid_cells_3d());
     cout << "number of cells:" << number_of_cells << endl;
-    for (long int cell_id = 0; cell_id < number_of_cells; cell_id++) {
+    for (std::size_t cell_id = 0; cell_id < number_of_cells; cell_id++) {
         hydroinfo_MUSIC_ptr->get_hydro_cell_info_3d(cell_id, fluidCellptr);
 
         double tau_local = tau0 + fluidCellptr.itau * dtau;
@@ -887,8 +887,7 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
         flow_u_mu_low[3] = -uz;
 
         double prefactor_pimunu = 1. / 2.;
-        // double eta_local = -eta_max + fluidCellptr.ieta*deta;
-        double x_local = -X_max + fluidCellptr.ix * dx;
+        const double x_local = x_min + fluidCellptr.ix * dx;
 
         // photon momentum loops
         int idx_Tb = 0;

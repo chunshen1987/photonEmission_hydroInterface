@@ -9,6 +9,7 @@
 #ifndef SRC_HYDROINFO_MUSIC_H_
 #define SRC_HYDROINFO_MUSIC_H_
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -16,69 +17,47 @@
 
 class Hydroinfo_MUSIC {
   private:
-    float hydroTau0;      // tau_0 in the hydro data files
-    float hydroTauMax;    // tau_max in the hydro data files
-    float hydroDtau;      // step dtau in fm/c in the hydro data files
-    float hydroXmax;      // maximum x in fm in the hydro data files
-    float hydroYmax;      // maximum y in fm for the mode 12 format
-    float hydro_eta_max;  // maximum z in fm in the hydro data files
-                          // [-zmax, +zmax] for 3D hydro
-    float hydroDx;        // step dx in fm in the hydro data files
-    float hydroDy;        // step dy in fm for the mode 12 format
-    float hydroDeta;      // step dz in fm in the hydro data files in
-                          // the z-direction for 3D hydro
+    double tau0_ = 0.;
+    double tau_max_ = 0.;
+    double dtau_ = 0.;
+    double x_min_ = 0.;
+    double y_min_ = 0.;
+    double eta_min_ = 0.;
+    double dx_ = 0.;
+    double dy_ = 0.;
+    double deta_ = 0.;
+    int nx_ = 0;
+    int ny_ = 0;
+    int neta_ = 0;
+    int nt_ = 0;
+    bool boost_invariant_ = false;
 
-    int nskip_tau, nskip_x, nskip_eta;
+    std::vector<fluidCell_3D_new> cells_;
+    // An entry of zero marks an unrecorded cell. Other entries are one-based.
+    std::vector<std::size_t> cell_indices_;
 
-    int hydroWhichHydro;  // choose a hydro evolution model to use
-    int use_tau_eta_coordinate;
-
-    bool boost_invariant_;
-
-    int itaumax, ixmax, iymax, ietamax;
-    int turn_on_shear;
-    int turn_on_bulk;
-    int turn_on_rhob;
-    int turn_on_diff;
-
-    // array to store hydro information
-    std::vector<fluidCell_2D> lattice_2D;
-    std::vector<fluidCell_3D> lattice_3D;
-    std::vector<fluidCell_3D_new> lattice_new_;
-    std::vector<fluidCell_3D_ideal> lattice_3D_ideal;
-    std::vector<int> idx_map_;
-
-    // map (itau, ieta, iy, ix) -> position in a sparse lattice vector
-    template <typename Cell>
-    void build_idx_map(const std::vector<Cell> &lattice);
+    std::size_t grid_index(int itau, int ix, int iy, int ieta) const;
+    void build_index();
+    void read_evolution_file();
 
   public:
-    Hydroinfo_MUSIC();   // constructor
-    ~Hydroinfo_MUSIC();  // destructor
+    double get_hydro_tau_max() const { return tau_max_; }
+    double get_hydro_tau0() const { return tau0_; }
+    double get_hydro_dtau() const { return dtau_; }
+    double get_hydro_dx() const { return dx_; }
+    double get_hydro_dy() const { return dy_; }
+    double get_hydro_deta() const { return deta_; }
+    double get_hydro_x_min() const { return x_min_; }
+    std::size_t get_number_of_fluid_cells_3d() const { return cells_.size(); }
 
-    float get_hydro_tau_max() { return (hydroTauMax); }
-    float get_hydro_tau0() { return (hydroTau0); }
-    float get_hydro_dtau() { return (hydroDtau); }
-    float get_hydro_dx() { return (hydroDx); }
-    float get_hydro_dy() { return hydroWhichHydro == 12 ? hydroDy : hydroDx; }
-    float get_hydro_deta() { return (hydroDeta); }
-    float get_hydro_eta_max() { return (hydro_eta_max); }
-    float get_hydro_x_max() { return (hydroXmax); }
-    int get_hydro_Nskip_tau() { return (nskip_tau); }
-    int get_hydro_Nskip_x() { return (nskip_x); }
-    int get_hydro_Nskip_eta() { return (nskip_eta); }
-    int get_number_of_fluid_cells_3d() { return (lattice_new_.size()); }
+    bool isBoostInvariant() const { return boost_invariant_; }
 
-    bool isBoostInvariant() const { return (boost_invariant_); }
-
-    void readHydroData(int whichHydro, int nskip_tau_in);
-
-    void getHydroValues(float x, float y, float z, float t, fluidCell *info);
-    void get_hydro_cell_info_3d(int cell_id, fluidCell_3D_new &info);
+    void readHydroData(HydroReadMode read_mode);
+    void getHydroValues(
+        double x, double y, double z, double t, fluidCell *info);
+    void get_hydro_cell_info_3d(
+        std::size_t cell_id, fluidCell_3D_new &info) const;
     void output_temperature_evolution(std::string filename_base);
-    void update_grid_info(
-        float tau0, float tau_max, float dtau, float x_max, float dx,
-        float z_max, float dz);
 };
 
 #endif  // SRC_HYDROINFO_MUSIC_H_

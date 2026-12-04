@@ -29,7 +29,7 @@ Run from the repo root (all paths are relative to the working directory):
 ```
 
 - Parameters: `parameters.dat`, overridable via command-line `key=value`. `ParameterReader` lowercases names, so lookups are case-insensitive.
-- Input hydro data is read from `results/` (e.g. `results/evolution_all_xyeta.dat`, `results/evolution_xyeta.dat`, `results/music_input`, or `results/JetData.h5` for `hydro_flag=0`).
+- Hydro inputs are `results/evolution_all_xyeta.dat` for `hydro_flag=2` or `results/JetData.h5` for `hydro_flag=0`. Generate the MUSIC file with `output_evolution_data=2`.
 - Emission rate tables are read from `ph_rates/` (`rate_<channel>_{eqrate,viscous,bulkvis}.dat`; alternative table sets are zipped in `ph_rates/backups/`).
 - Output is written to `results/` as `<channel>_{eq_,}{SpMatrix,Spvn,Spvn_inte}.dat`.
 - `utilities/make_plots.py <results_dir>` plots results; `utilities/generate_jobs.py` builds cluster batch jobs.
@@ -38,7 +38,7 @@ Run from the repo root (all paths are relative to the working directory):
 
 Flow in `src/main.cpp`: read parameters → build eta Gauss quadrature → construct `PhotonEmission` → load hydro medium according to `hydro_flag` → `calPhotonemission` (boost-invariant, integrates over eta grid) or `calPhotonemission_3d` (full 3D, chosen when a `hydro_flag=2` medium is not boost-invariant) → sum channels and compute spectra/v_n → write output.
 
-- **Hydro readers**: `HydroinfoH5` (`Hydroinfo_h5.*`, HDF5) and `Hydroinfo_MUSIC` (`Hydroinfo_MUSIC.*`, MUSIC binary). `hydro_flag` 1/3/2 map to internal MUSIC `hydroWhichHydro` modes 8/9/12; mode-specific branches inside `Hydroinfo_MUSIC.cpp` handle the different file formats and cell interpolation. `fluidCell` structs are in `data_struct.h`.
+- **Hydro readers** use the shared `HydroReadMode` values in `data_struct.h`. Mode 0 selects `HydroinfoH5`. Mode 2 selects `Hydroinfo_MUSIC` and accepts the 16- and 17-field headers for MUSIC's sparse evolution file.
 - **`PhotonEmission`** (`PhotonEmission.*`): driver that owns all emission channels (as `unique_ptr`s), loops over fluid cells, boosts photon momenta into the local rest frame (`tensor_trans.*`), applies temperature cuts / QGP–HG switching (sharp at `T_sw_low` by default; optional linear blend up to `T_sw_high`; enforced 0.140 ≤ `T_sw_low` ≤ `T_sw_high` ≤ 0.180 GeV), and accumulates per-channel spectra. Channels are instantiated in `InitializePhotonEmissionRateTables()`.
 - **Rate channels**: base class `ThermalPhoton` (photons) and `ThermalDilepton` (dileptons) provide table loading (`Table2D`), interpolation, and virtual hooks `analyticRates`, `NetBaryonCorrection`, `analyticRatesShearVis`, `analyticRatesBulkVis`. Subclasses implement specific processes: `QGP2to2Total`, `QGPAMYCollinear`, `HadronGasRhoSpectralFunction`, `HadronGasPipiBremsstrahlung`, `HadronGasPiRhoOmega`, `DileptonQGPLO`, `DileptonQGPNLO`. A plain `ThermalPhoton` with a channel name reads that channel purely from `ph_rates/` tables (e.g. `HG_2to2_meson_total`, and the individual HG channels enabled by `calHGIdFlag=1`).
 - Adding a channel means: subclass (or table-only `ThermalPhoton`), add a member + construction in `PhotonEmission`, include it in the cell loop accumulation and output sections (both `calPhotonemission` and `calPhotonemission_3d`), and add the `.cpp` to `src/CMakeLists.txt`.

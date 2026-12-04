@@ -44,9 +44,10 @@ cmake --build build --parallel 4
 - `src/main.cpp` reads parameters, sets up the spacetime rapidity quadrature,
   selects the hydro reader, and dispatches the emission calculation.
   `hydro_flag=0` uses `Hydroinfo_h5` with `results/JetData.h5`.
-  Flags 1, 2, and 3 map to MUSIC modes 8, 12, and 9, respectively, in
-  `Hydroinfo_MUSIC`. Mode 12 reads `results/evolution_all_xyeta.dat` and
-  can dispatch to either integration path based on the hydro metadata.
+  `hydro_flag=2` uses `Hydroinfo_MUSIC`, which reads
+  `results/evolution_all_xyeta.dat` from MUSIC `output_evolution_data=2`.
+  It accepts both the current 17-field header and the earlier 16-field
+  header for that format, and dispatches by the hydro geometry.
 - `PhotonEmission` owns the channels, applies temperature cuts and QGP
   (quark–gluon plasma) and hadron-gas switching, integrates over fluid cells,
   and writes observables. For changes shared by both geometries, inspect

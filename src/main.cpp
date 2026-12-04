@@ -11,15 +11,11 @@
 //  To do in the future:
 /////////////////////////////////////////////////////////////////////////
 
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <iomanip>
+#include <exception>
 #include <iostream>
 #include <memory>
-#include <sstream>
+#include <vector>
 
-#include "./Arsenal.h"
 #include "./Hydroinfo_MUSIC.h"
 #include "./Hydroinfo_h5.h"
 #include "./ParameterReader.h"
@@ -37,59 +33,46 @@ int main(int argc, char** argv) {
     paraRdr->readFromFile("parameters.dat");
     paraRdr->readFromArguments(argc, argv);
 
+    const double hydro_flag = paraRdr->getVal("hydro_flag");
+    if (hydro_flag != static_cast<int>(HydroReadMode::Hdf5)
+        && hydro_flag != static_cast<int>(HydroReadMode::Music)) {
+        std::cerr << "Unsupported hydro_flag=" << hydro_flag
+                  << ". Use 0 for HDF5 or 2 for MUSIC output_evolution_data=2."
+                  << std::endl;
+        return 1;
+    }
+    const auto read_mode =
+        static_cast<HydroReadMode>(static_cast<int>(hydro_flag));
+
     // create integration grid along eta direction for boost-invariant medium
     int neta = paraRdr->getVal("neta");
     double eta_i = paraRdr->getVal("eta_i");
     double eta_f = paraRdr->getVal("eta_f");
-    double* eta_ptr = new double[neta];
-    double* etaweight_ptr = new double[neta];
-    gauss_quadrature(neta, 1, 0.0, 0.0, eta_i, eta_f, eta_ptr, etaweight_ptr);
+    std::vector<double> eta(neta), eta_weight(neta);
+    gauss_quadrature(
+        neta, 1, 0.0, 0.0, eta_i, eta_f, eta.data(), eta_weight.data());
 
     PhotonEmission thermalPhotons(paraRdr);
 
-    // initialize hydro medium
-    int hydro_flag = paraRdr->getVal("hydro_flag");
-    if (hydro_flag == 0) {
-        int bufferSize = paraRdr->getVal("HydroinfoBuffersize");
-        int hydroInfoVisflag = paraRdr->getVal("HydroinfoVisflag");
-        // hydro data file pointer
-        HydroinfoH5* hydroinfo_ptr =
-            new HydroinfoH5("results/JetData.h5", bufferSize, hydroInfoVisflag);
-        // calculate thermal photons from the hydro medium
-        thermalPhotons.calPhotonemission(hydroinfo_ptr, eta_ptr, etaweight_ptr);
-        delete hydroinfo_ptr;
-    } else if (hydro_flag == 1) {
-        Hydroinfo_MUSIC* hydroinfo_ptr = new Hydroinfo_MUSIC();
-        int hydro_mode = 8;
-        int nskip_tau = paraRdr->getVal("hydro_nskip_tau");
-        hydroinfo_ptr->readHydroData(hydro_mode, nskip_tau);
-        // calculate thermal photons from the hydro medium
-        thermalPhotons.calPhotonemission(hydroinfo_ptr, eta_ptr, etaweight_ptr);
-        delete hydroinfo_ptr;
-    } else if (hydro_flag == 3) {
-        Hydroinfo_MUSIC* hydroinfo_ptr = new Hydroinfo_MUSIC();
-        int hydro_mode = 9;
-        int nskip_tau = paraRdr->getVal("hydro_nskip_tau");
-        hydroinfo_ptr->readHydroData(hydro_mode, nskip_tau);
-        // calculate thermal photons from the hydro medium
-        thermalPhotons.calPhotonemission(hydroinfo_ptr, eta_ptr, etaweight_ptr);
-        delete hydroinfo_ptr;
-    } else if (hydro_flag == 2) {
-        Hydroinfo_MUSIC* hydroinfo_ptr = new Hydroinfo_MUSIC();
-        int hydro_mode = 12;
-        int nskip_tau = 1;
-        hydroinfo_ptr->readHydroData(hydro_mode, nskip_tau);
-        // calculate thermal photons from the hydro medium
-        if (hydroinfo_ptr->isBoostInvariant()) {
-            thermalPhotons.calPhotonemission(
-                hydroinfo_ptr, eta_ptr, etaweight_ptr);
-        } else {
-            thermalPhotons.calPhotonemission_3d(hydroinfo_ptr);
-        }
-        delete hydroinfo_ptr;
+    if (read_mode == HydroReadMode::Hdf5) {
+        const int buffer_size = paraRdr->getVal("HydroinfoBuffersize");
+        const int viscosity_flag = paraRdr->getVal("HydroinfoVisflag");
+        HydroinfoH5 hydro("results/JetData.h5", buffer_size, viscosity_flag);
+        thermalPhotons.calPhotonemission(&hydro, eta.data(), eta_weight.data());
     } else {
-        cout << "main: unrecognized hydro_flag = " << hydro_flag << endl;
-        exit(1);
+        Hydroinfo_MUSIC hydro;
+        try {
+            hydro.readHydroData(read_mode);
+            if (hydro.isBoostInvariant()) {
+                thermalPhotons.calPhotonemission(
+                    &hydro, eta.data(), eta_weight.data());
+            } else {
+                thermalPhotons.calPhotonemission_3d(&hydro);
+            }
+        } catch (const std::exception &error) {
+            std::cerr << "MUSIC evolution error: " << error.what() << std::endl;
+            return 1;
+        }
     }
 
     // sum up all channels and compute thermal photon spectra and vn
@@ -103,9 +86,5 @@ int main(int argc, char** argv) {
     sw.toc();
     cout << "totally takes : " << sw.takeTime() << " seconds." << endl;
 
-    // clean up
-    delete[] eta_ptr;
-    delete[] etaweight_ptr;
-
-    return (0);
+    return 0;
 }
