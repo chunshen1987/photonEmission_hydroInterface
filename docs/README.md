@@ -1,5 +1,8 @@
 # Investigation reports
 
+- [Emission performance review](2026-12-04-emission-performance-review.md)
+  profiles the emission paths and records the LO kernel and HDF5 buffer
+  optimizations with follow-up benchmarks.
 - [In-memory MUSIC cell API](2026-12-04-in-memory-cell-api.md) records the
   standalone regression and direct checks of volume weights and frame rapidity.
 - [Azimuth-integrated spectra](2026-12-04-azimuth-integrated-spectra.md)

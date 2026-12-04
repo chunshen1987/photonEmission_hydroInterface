@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "Arsenal.h"
 #include "hdf5.h"
 
 using namespace std;
@@ -34,64 +35,21 @@ HydroinfoH5::HydroinfoH5(
         dTau_in, LST_in, Visflag_in, filename_in);
 }
 
-HydroinfoH5::~HydroinfoH5() {
-    if (readinFlag == 1) {
-        for (int i = 0; i < Buffersize; i++) {
-            for (unsigned int j = 0; j < dimensionX; j++) {
-                delete[] ed[i][j];
-                delete[] sd[i][j];
-                delete[] vx[i][j];
-                delete[] vy[i][j];
-                delete[] Temperature[i][j];
-                delete[] Pressure[i][j];
-                delete[] pi00[i][j];
-                delete[] pi01[i][j];
-                delete[] pi02[i][j];
-                delete[] pi03[i][j];
-                delete[] pi11[i][j];
-                delete[] pi12[i][j];
-                delete[] pi13[i][j];
-                delete[] pi22[i][j];
-                delete[] pi23[i][j];
-                delete[] pi33[i][j];
-                delete[] BulkPi[i][j];
-            }
-            delete[] ed[i];
-            delete[] sd[i];
-            delete[] vx[i];
-            delete[] vy[i];
-            delete[] Temperature[i];
-            delete[] Pressure[i];
-            delete[] pi00[i];
-            delete[] pi01[i];
-            delete[] pi02[i];
-            delete[] pi03[i];
-            delete[] pi11[i];
-            delete[] pi12[i];
-            delete[] pi13[i];
-            delete[] pi22[i];
-            delete[] pi23[i];
-            delete[] pi33[i];
-            delete[] BulkPi[i];
-        }
-        delete[] ed;
-        delete[] sd;
-        delete[] vx;
-        delete[] vy;
-        delete[] Temperature;
-        delete[] Pressure;
-        delete[] pi00;
-        delete[] pi01;
-        delete[] pi02;
-        delete[] pi03;
-        delete[] pi11;
-        delete[] pi12;
-        delete[] pi13;
-        delete[] pi22;
-        delete[] pi23;
-        delete[] pi33;
-        delete[] BulkPi;
+HydroinfoH5::~HydroinfoH5() { clearHydroBuffer(); }
+
+void HydroinfoH5::clearHydroBuffer() {
+    if (readinFlag != 1) return;
+    for (auto field : {ed, sd, vx, vy, Temperature, Pressure}) {
+        ARSENAL::deleteA3DMatrix(field, grid_Framenum, dimensionX);
     }
+    if (Visflag == 1) {
+        for (auto field :
+             {pi00, pi01, pi02, pi03, pi11, pi12, pi13, pi22, pi23, pi33,
+              BulkPi}) {
+            ARSENAL::deleteA3DMatrix(field, grid_Framenum, dimensionX);
+        }
+    }
+    readinFlag = 0;
 }
 
 void HydroinfoH5::setHydroFiles(
@@ -286,7 +244,7 @@ void HydroinfoH5::CSH5dumpBlockdata(
 
 void HydroinfoH5::readHydroinfoH5(
     string filename_in, int bufferSize_in, int Visflag_in) {
-    readinFlag = 1;
+    clearHydroBuffer();
     // flag to determine whether to read evolutions for viscous variables
     Visflag = Visflag_in;
 
@@ -298,72 +256,27 @@ void HydroinfoH5::readHydroinfoH5(
     readHydrogridInfo();
     printHydrogridInfo();
 
-    Buffersize = bufferSize_in;
     dimensionX = grid_XH - grid_XL + 1;
     dimensionY = grid_YH - grid_YL + 1;
 
-    if (Buffersize < grid_Framenum) {
-        cout << "Buffersize is too small, increase it to at lease to "
-             << grid_Framenum << endl;
+    if (bufferSize_in < grid_Framenum) {
+        cout << "HydroinfoBuffersize is too small. The hydro file contains "
+             << grid_Framenum << " frames." << endl;
         exit(1);
     }
-    // initialize all matrices
-    ed = new double**[Buffersize];
-    sd = new double**[Buffersize];
-    vx = new double**[Buffersize];
-    vy = new double**[Buffersize];
-    Temperature = new double**[Buffersize];
-    Pressure = new double**[Buffersize];
-    pi00 = new double**[Buffersize];
-    pi01 = new double**[Buffersize];
-    pi02 = new double**[Buffersize];
-    pi03 = new double**[Buffersize];
-    pi11 = new double**[Buffersize];
-    pi12 = new double**[Buffersize];
-    pi13 = new double**[Buffersize];
-    pi22 = new double**[Buffersize];
-    pi23 = new double**[Buffersize];
-    pi33 = new double**[Buffersize];
-    BulkPi = new double**[Buffersize];
-    for (int i = 0; i < Buffersize; i++) {
-        ed[i] = new double*[dimensionX];
-        sd[i] = new double*[dimensionX];
-        vx[i] = new double*[dimensionX];
-        vy[i] = new double*[dimensionX];
-        Temperature[i] = new double*[dimensionX];
-        Pressure[i] = new double*[dimensionX];
-        pi00[i] = new double*[dimensionX];
-        pi01[i] = new double*[dimensionX];
-        pi02[i] = new double*[dimensionX];
-        pi03[i] = new double*[dimensionX];
-        pi11[i] = new double*[dimensionX];
-        pi12[i] = new double*[dimensionX];
-        pi13[i] = new double*[dimensionX];
-        pi22[i] = new double*[dimensionX];
-        pi23[i] = new double*[dimensionX];
-        pi33[i] = new double*[dimensionX];
-        BulkPi[i] = new double*[dimensionX];
-        for (unsigned int j = 0; j < dimensionX; j++) {
-            ed[i][j] = new double[dimensionY];
-            sd[i][j] = new double[dimensionY];
-            vx[i][j] = new double[dimensionY];
-            vy[i][j] = new double[dimensionY];
-            Temperature[i][j] = new double[dimensionY];
-            Pressure[i][j] = new double[dimensionY];
-            pi00[i][j] = new double[dimensionY];
-            pi01[i][j] = new double[dimensionY];
-            pi02[i][j] = new double[dimensionY];
-            pi03[i][j] = new double[dimensionY];
-            pi11[i][j] = new double[dimensionY];
-            pi12[i][j] = new double[dimensionY];
-            pi13[i][j] = new double[dimensionY];
-            pi22[i][j] = new double[dimensionY];
-            pi23[i][j] = new double[dimensionY];
-            pi33[i][j] = new double[dimensionY];
-            BulkPi[i][j] = new double[dimensionY];
+    for (auto field : {&ed, &sd, &vx, &vy, &Temperature, &Pressure}) {
+        *field =
+            ARSENAL::createA3DMatrix(grid_Framenum, dimensionX, dimensionY, 0.);
+    }
+    if (Visflag == 1) {
+        for (auto field :
+             {&pi00, &pi01, &pi02, &pi03, &pi11, &pi12, &pi13, &pi22, &pi23,
+              &pi33, &BulkPi}) {
+            *field = ARSENAL::createA3DMatrix(
+                grid_Framenum, dimensionX, dimensionY, 0.);
         }
     }
-
+    readinFlag = 1;
     readHydroinfoBuffered_total();
 
     H5Gclose(H5groupEventid);
@@ -435,46 +348,15 @@ double HydroinfoH5::readH5Attribute_double(hid_t id, string attributeName) {
 }
 
 void HydroinfoH5::readHydroinfoBuffered_total() {
-    hid_t group_id;
-
-    int frameIdx;
-    for (int i = 0; i < Buffersize; i++) {
-        frameIdx = i;
-        if (frameIdx < static_cast<int>(grid_Framenum)) {
-            stringstream frameName;
-            frameName << "Frame_" << setw(4) << setfill('0') << frameIdx;
-            group_id =
-                H5Gopen(H5groupEventid, frameName.str().c_str(), H5P_DEFAULT);
-
-            readH5Dataset_double(group_id, "e", ed[i]);
-            readH5Dataset_double(group_id, "s", sd[i]);
-            readH5Dataset_double(group_id, "Vx", vx[i]);
-            readH5Dataset_double(group_id, "Vy", vy[i]);
-            readH5Dataset_double(group_id, "Temp", Temperature[i]);
-            readH5Dataset_double(group_id, "P", Pressure[i]);
-            if (Visflag == 1) {
-                readH5Dataset_double(group_id, "Pi00", pi00[i]);
-                readH5Dataset_double(group_id, "Pi01", pi01[i]);
-                readH5Dataset_double(group_id, "Pi02", pi02[i]);
-                readH5Dataset_double(group_id, "Pi03", pi03[i]);
-                readH5Dataset_double(group_id, "Pi11", pi11[i]);
-                readH5Dataset_double(group_id, "Pi12", pi12[i]);
-                readH5Dataset_double(group_id, "Pi13", pi13[i]);
-                readH5Dataset_double(group_id, "Pi22", pi22[i]);
-                readH5Dataset_double(group_id, "Pi23", pi23[i]);
-                readH5Dataset_double(group_id, "Pi33", pi33[i]);
-                readH5Dataset_double(group_id, "BulkPi", BulkPi[i]);
-            }
-            H5Gclose(group_id);
-        } else
-            break;
+    for (int frame = 0; frame < grid_Framenum; ++frame) {
+        readHydroinfoSingleframe(frame);
     }
 }
 
 void HydroinfoH5::readHydroinfoSingleframe(int frameIdx) {
     hid_t group_id;
 
-    if (frameIdx < (int)grid_Framenum) {
+    if (frameIdx >= 0 && frameIdx < grid_Framenum) {
         stringstream frameName;
         frameName << "Frame_" << setw(4) << setfill('0') << frameIdx;
         group_id =
@@ -547,7 +429,7 @@ void HydroinfoH5::readH5Dataset_double(
 
 void HydroinfoH5::getHydroinfoOnlattice(
     int frameIdx, int xIdx, int yIdx, fluidCell* fluidCellptr) {
-    if (frameIdx < 0 || frameIdx > grid_Framenum || xIdx < 0
+    if (frameIdx < 0 || frameIdx >= grid_Framenum || xIdx < 0
         || xIdx > (grid_XH - grid_XL) || yIdx < 0
         || yIdx > (grid_YH - grid_YL)) {
         cout << "Error: getHydroinfoOnlattice:: Index is wrong" << endl;
@@ -561,23 +443,27 @@ void HydroinfoH5::getHydroinfoOnlattice(
     fluidCellptr->vy = vy[frameIdx][xIdx][yIdx];
     fluidCellptr->temperature = Temperature[frameIdx][xIdx][yIdx];
     fluidCellptr->pressure = Pressure[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[0][0] = pi00[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[0][1] = pi01[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[0][2] = pi02[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[0][3] = pi03[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[1][0] = fluidCellptr->pi[0][1];
-    fluidCellptr->pi[1][1] = pi11[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[1][2] = pi12[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[1][3] = pi13[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[2][0] = fluidCellptr->pi[0][2];
-    fluidCellptr->pi[2][1] = fluidCellptr->pi[1][2];
-    fluidCellptr->pi[2][2] = pi22[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[2][3] = pi23[frameIdx][xIdx][yIdx];
-    fluidCellptr->pi[3][0] = fluidCellptr->pi[0][3];
-    fluidCellptr->pi[3][1] = fluidCellptr->pi[1][3];
-    fluidCellptr->pi[3][2] = fluidCellptr->pi[2][3];
-    fluidCellptr->pi[3][3] = pi33[frameIdx][xIdx][yIdx];
-    fluidCellptr->bulkPi = BulkPi[frameIdx][xIdx][yIdx];
+    if (Visflag == 1) {
+        fluidCellptr->pi[0][0] = pi00[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[0][1] = pi01[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[0][2] = pi02[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[0][3] = pi03[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[1][0] = fluidCellptr->pi[0][1];
+        fluidCellptr->pi[1][1] = pi11[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[1][2] = pi12[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[1][3] = pi13[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[2][0] = fluidCellptr->pi[0][2];
+        fluidCellptr->pi[2][1] = fluidCellptr->pi[1][2];
+        fluidCellptr->pi[2][2] = pi22[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[2][3] = pi23[frameIdx][xIdx][yIdx];
+        fluidCellptr->pi[3][0] = fluidCellptr->pi[0][3];
+        fluidCellptr->pi[3][1] = fluidCellptr->pi[1][3];
+        fluidCellptr->pi[3][2] = fluidCellptr->pi[2][3];
+        fluidCellptr->pi[3][3] = pi33[frameIdx][xIdx][yIdx];
+        fluidCellptr->bulkPi = BulkPi[frameIdx][xIdx][yIdx];
+    } else {
+        clearViscousFields(fluidCellptr);
+    }
     fluidCellptr->muB = 0.;
 }
 
@@ -649,9 +535,7 @@ void HydroinfoH5::getHydroinfo(
         fluidCellptr->bulkPi =
             cubeInterpShell(xIdx, yIdx, frameIdx, xInc, yInc, tauInc, BulkPi);
     } else {
-        for (int i = 0; i < 4; i++)
-            for (int j = 0; j < 4; j++) fluidCellptr->pi[i][j] = 0.0e0;
-        fluidCellptr->bulkPi = 0.0e0;
+        clearViscousFields(fluidCellptr);
     }
 }
 
@@ -662,10 +546,15 @@ void HydroinfoH5::setZero_fluidCell(fluidCell* fluidCellptr) {
     fluidCellptr->vy = 0.0e0;
     fluidCellptr->temperature = 0.0e0;
     fluidCellptr->pressure = 0.0e0;
-    for (int i = 0; i < 4; i++)
-        for (int j = 0; j < 4; j++) fluidCellptr->pi[i][j] = 0.0e0;
-    fluidCellptr->bulkPi = 0.0e0;
+    clearViscousFields(fluidCellptr);
     fluidCellptr->muB = 0.;
+}
+
+void HydroinfoH5::clearViscousFields(fluidCell* cell) {
+    for (auto& row : cell->pi) {
+        for (auto& component : row) component = 0.;
+    }
+    cell->bulkPi = 0.;
 }
 
 double HydroinfoH5::cubeInterpShell(

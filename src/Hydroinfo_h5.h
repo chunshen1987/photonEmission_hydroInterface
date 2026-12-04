@@ -12,14 +12,13 @@ using std::string;
 
 class HydroinfoH5 {
   private:
-    int readinFlag;
+    int readinFlag = 0;
     int outputFlag;
 
     string filename;
 
     int Visflag;  // flag to determine whether to read evolutions for viscous
                   // variables
-    int Buffersize;
     hid_t H5file_id, H5groupEventid;
 
     int grid_XL, grid_XH, grid_YL, grid_YH;
@@ -37,6 +36,9 @@ class HydroinfoH5 {
     double ***pi00, ***pi01, ***pi02, ***pi03, ***pi11, ***pi12, ***pi13,
         ***pi22, ***pi23, ***pi33;
     double ***BulkPi;
+
+    void clearHydroBuffer();
+    static void clearViscousFields(fluidCell *cell);
 
   public:
     HydroinfoH5();

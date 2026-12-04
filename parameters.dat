@@ -49,7 +49,7 @@ PhotonemRatetableInfo_dE = 0.05     # lattice space of energy in the photon rate
 PhotonemRatetableInfo_dT = 0.002    # lattice space of temperature in the photon rate tables
 
 HydroinfoVisflag = 1         # include viscous photon rates for HDF5 and MUSIC
-HydroinfoBuffersize = 500    # set the buffer size for hydro evolution profile
+HydroinfoBuffersize = 500    # maximum HDF5 frame count (storage follows the file)
 
 turn_off_transverse_flow = 0  # flag to turn off transverse flow in the photon calculation
 enable_polyakov_suppression = 0   # apply the polyakov suppression to QGP photon rates
