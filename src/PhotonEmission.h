@@ -52,6 +52,11 @@ class PhotonEmission {
         double temperature, double muB, double tau, double x,
         const std::vector<double> &volume);
 
+    // Momentum grids and work space for the MUSIC cell integrator.
+    std::vector<double> music_pt, music_y, music_dilepton_y, music_mass;
+    std::vector<double> music_sin_phi, music_cos_phi, music_volume;
+    void prepareMusicCells();
+
     // photon production processes
     std::unique_ptr<ThermalPhoton> photon_QGP_2_to_2;
     std::unique_ptr<ThermalPhoton> photon_QGP_collinear;
@@ -81,6 +86,16 @@ class PhotonEmission {
     void calPhotonemission(
         void *hydroinfo_ptr_in, double *eta_ptr, double *etaweight_ptr);
     void calPhotonemission_3d(void *hydroinfo_ptr_in);
+    // Screen a cell's temperature in GeV before preparing its other fields.
+    bool acceptsMusicTemperature(double temperature) const;
+    // Accumulate one cell at tau (fm/c) and x (fm). The caller selects the
+    // emission region and supplies the four-volume in fm^4, including the
+    // Milne tau factor and any spacetime rapidity quadrature weight.
+    // Momentum rapidities are evaluated in the Cartesian frame of the cell
+    // as y - rapidity_shift. Supply zero when the cell is in the lab frame.
+    void addMusicCell(
+        const fluidCell_3D_new &cell, double tau, double x, double volume,
+        double rapidity_shift = 0.);
     void outputPhotonSpvn();
 };
 

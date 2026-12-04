@@ -2,3 +2,27 @@ photonEmission_hydroInterface
 =============================
 
 The interface between hydrodynamic evolution and thermal photon emission
+
+## Streaming hydro cells from C++
+
+Link against the CMake `hydro_photonEmission` library and construct one
+`PhotonEmission` per event with a `ParameterReader` loaded from
+`parameters.dat`. Use `hydro_flag = 2` for MUSIC-format thermodynamic
+and flow fields. Stage `ph_rates/` and create `results/` in the working
+directory.
+
+Call `addMusicCell(cell, tau, x, volume)` for each sample. The caller
+selects the time and spatial region and supplies the quadrature weight
+in fm⁴, including the Milne factor `tau` in `tau dTau dx dy dEta`.
+The cell uses the `fluidCell_3D_new` convention. Temperature and
+baryon chemical potential are in GeV, enthalpy is in GeV/fm³, and the
+shear and bulk stresses are normalized by enthalpy. The three velocity
+components are Cartesian spatial four-velocity components. Provide
+the shear components in the fluid rest frame. For a cell expressed in
+a frame boosted along the beam relative to the lab, pass its frame
+rapidity as the fifth argument so the rate uses `y - rapidity_shift`.
+
+The integrator applies the configured temperature cuts. A caller can
+also check `acceptsMusicTemperature(T)` before preparing the full cell.
+Submit cells serially to each accumulator and call `outputPhotonSpvn()`
+after the final cell to write the photon and dilepton observables.

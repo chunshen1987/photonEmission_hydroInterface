@@ -1,5 +1,7 @@
 # Investigation reports
 
+- [In-memory MUSIC cell API](2026-12-04-in-memory-cell-api.md) records the
+  standalone regression and direct checks of volume weights and frame rapidity.
 - [Azimuth-integrated spectra](2026-12-04-azimuth-integrated-spectra.md)
   describes cell-wise Fourier accumulation and the numerical comparison with
   the previous output workflow.
