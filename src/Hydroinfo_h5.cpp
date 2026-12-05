@@ -217,12 +217,13 @@ void HydroinfoH5::CSH5dumpBlockdata(
     int XShift = abs(grid_XL % grid_LSX);
     int YShift = abs(grid_YL % grid_LSY);
 
-    double subDataset[dims[0]][dims[1]];
+    // Row-major dims[0] x dims[1] block, the layout H5Dwrite expects.
+    vector<double> subDataset(dims[0] * dims[1]);
     for (unsigned int i = 0; i < dims[0]; i++) {
         int idx_x = XShift + i * grid_LSX;
         for (unsigned int j = 0; j < dims[1]; j++) {
             int idx_y = YShift + j * grid_LSY;
-            subDataset[i][j] = Dataset[idx_x][idx_y];
+            subDataset[i * dims[1] + j] = Dataset[idx_x][idx_y];
         }
     }
 
@@ -234,7 +235,7 @@ void HydroinfoH5::CSH5dumpBlockdata(
 
     H5Dwrite(
         dataset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-        subDataset);
+        subDataset.data());
 
     /* End access to the dataset and release resources used by it. */
     H5Dclose(dataset_id);
