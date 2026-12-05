@@ -1,46 +1,37 @@
-# Rapidity cut and spacetime rapidity in the 3D driver
+# Rapidity cut
 
 The thermal rate at photon momentum rapidity `y` from a cell with
 longitudinal flow rapidity `Y` falls off roughly as
 `exp(-q cosh(y - Y) / T)`. The new parameter `delta_y_max` skips the
-pairs with `|y - Y| > delta_y_max`. Their rates are never computed. While
-adding it, I found that the standalone 3D driver ignored each cell's
-spacetime rapidity. That is fixed here as well. The fix changes 3D
-results.
+pairs with `|y - Y| > delta_y_max`. Their rates are never computed.
 
-## 3D driver: missing spacetime rapidity (physics fix)
+## 3D driver frame (correction)
 
-MUSIC's `output_evolution_data=2` writes `tau u^eta` and the shear
-stress in the Milne basis at the cell's `eta_s`. See `grid_info.cpp` in
-MUSIC, where `ueta = arena.u_[3]`. The reader stores this value as
-`fluidCell_3D_new::uz`. `calPhotonemission_3d` then called
-`addMusicCell` with no frame rapidity. As a result, every cell emitted as
-if it were at `eta_s = 0`. The in-memory MUSIC caller
-(`src/em_emission.cpp`) is not affected. It converts to the Cartesian
-`u^z` itself, and in boost-invariant mode it passes `eta_s` as the frame
-rapidity.
+Commit `bbe3447` made `calPhotonemission_3d` pass each cell's `eta_s` as
+`rapidity_shift`, on the assumption that MUSIC's
+`output_evolution_data=2` file stores `tau u^eta` and Milne-basis
+stresses. It does not. Mode 2 is written by
+`Cell_info::OutputEvolutionDataXYEta_chun` in MUSIC's `grid_info.cpp`,
+which stores the Cartesian lab-frame
+`u^z = u^tau sinh(eta_s) + tau u^eta cosh(eta_s)`, and the shear stress
+in the rest frame reached from that lab frame
+(`get_LRF_shear_stress_tensor`). MUSIC's `public_stable` branch does
+the same. The `ueta = arena.u_[3]` line is in the mode-1 writer. With
+the shift, every cell in a real MUSIC file was boosted by `eta_s` twice.
+MUSIC's emission integration test, which compares its in-memory
+emission with this driver on the evolution file of the same run, failed
+by 60% in the 3D photon yields. With the shift removed again, it agrees
+within 1.6e-7. `bbe3447` is therefore reverted, and the driver evaluates
+each cell in the lab frame with zero shift.
 
-The driver now passes `eta_min + ieta * deta` as `rapidity_shift`. The
-Milne basis at `eta_s` is the Cartesian frame boosted by `eta_s`, so the
-stored flow and stresses are the right input for that frame.
-
-**Check.** A boost-invariant medium was written two ways: as one plane
-for the 2D driver, and as 61 identical planes with `u^eta = 0` over
-`eta_s` in [−3, 3] (Δη = 0.1) for the 3D driver. The medium had 9 × 9
-cells, 3 time steps, and a Gaussian `T` profile with 0.15 ≤ T ≤ 0.35 GeV
-and radial flow. The 2D driver used 30 Gauss nodes over [0, 3], mirrored.
-
-| pT (GeV) | 3D/2D before | 3D/2D after |
-| --- | ---: | ---: |
-| 0.21 | 3.21 | 1.0001 |
-| 1.08 | 5.06 | 1.0000 |
-| 3.89 | 9.36 | 1.0000 |
-
-The dilepton yields also agree within 1e-4 after the fix. At momentum
-rapidities y = −1, 0, 1, the QGP 2→2 yields agree within 0.4%. The
-residual comes from the different η quadratures near the medium edge.
-Standalone 3D outputs from earlier versions overestimate the yields by
-these factors. They should be regenerated.
+The synthetic check in `bbe3447` wrote a boost-invariant medium as 61
+identical planes with `u^z = 0` over `eta_s` in [−3, 3]. In the lab
+frame that is a medium at rest along the beam, not Bjorken flow, so its
+3D yields exceeded the 2D driver's. A boost-invariant medium in this
+format has `u^z = sinh(eta_s) * sqrt(1 + u_x^2 + u_y^2)` in each plane.
+Read with zero shift, that file is the same medium the shifted planes
+described, so the accuracy and timing figures below apply to it
+unchanged.
 
 ## The cut
 
@@ -51,10 +42,11 @@ these factors. They should be regenerated.
   Set `delta_y_max = 0` to evaluate every pair.
 - `Y_cell = rapidity_shift + asinh(u^z / sqrt(1 + u_x^2 + u_y^2))`.
   This is the longitudinal flow rapidity in the frame of the momentum
-  rapidities. It equals the η node in the 2D driver and `eta_s + asinh(...)`
-  in the 3D driver. It is also correct for in-memory callers that pass
-  lab-frame cells with zero shift. Using the flow rapidity rather than
-  the frame shift keeps the cut valid for all three.
+  rapidities. It equals the η node in the 2D driver and
+  `asinh(u^z / u_perp)` with the lab-frame `u^z` in the 3D driver. It is
+  also correct for in-memory callers that pass lab-frame cells with zero
+  shift. Using the flow rapidity rather than the frame shift keeps the cut
+  valid for all three.
 - Implementation: each cell builds a `RapidityPairs` list of
   (momentum-rapidity bin, η node, four-volume) entries that pass the cut.
   The rate buffers hold only those pairs. `ThermalPhoton` and
@@ -69,7 +61,8 @@ these factors. They should be regenerated.
 ## Accuracy and cost
 
 The relative change of the yields, against the same run without the cut,
-is in the table below. It uses the boost-invariant medium above
+is in the table below. It uses the boost-invariant medium above (written
+then as shifted `u^z = 0` planes for the 3D driver)
 (η_s ∈ [−3, 3]) with photon y ∈ {−1, 0, 1}, run on 10 threads. Times
 include about 0.4 s of table loading.
 

@@ -573,7 +573,6 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
     double dy = hydroinfo_MUSIC_ptr->get_hydro_dy();
     double deta = hydroinfo_MUSIC_ptr->get_hydro_deta();
     const double x_min = hydroinfo_MUSIC_ptr->get_hydro_x_min();
-    const double eta_min = hydroinfo_MUSIC_ptr->get_hydro_eta_min();
     // Mode 12 stores the spacings of the output grid after subsampling.
     const double volume_base = dtau * dx * dy * deta;
 
@@ -613,12 +612,9 @@ void PhotonEmission::calPhotonemission_3d(void *hydroinfo_ptr_in) {
                 fluidCell_3D_new local_cell;
                 hydroinfo_MUSIC_ptr->get_hydro_cell_info_3d(
                     static_cast<std::size_t>(cell_id), local_cell);
-                // MUSIC writes tau u^eta and the stresses in the Milne
-                // basis at the cell's eta_s. That basis is the Cartesian
-                // frame boosted by eta_s, so pass eta_s as its rapidity.
                 addMusicCell(
                     local_cell, tau_local, x_min + local_cell.ix * dx,
-                    tau_local * volume_base, eta_min + local_cell.ieta * deta);
+                    tau_local * volume_base);
             }
         }
         first = last;

@@ -1,8 +1,9 @@
 # Investigation reports
 
-- [Rapidity cut and 3D spacetime rapidity](2026-12-05-rapidity-cut.md) adds
-  `delta_y_max` to skip pairs far from a cell's flow rapidity, fixes the 3D
-  driver ignoring each cell's eta_s, and records accuracy and timing.
+- [Rapidity cut](2026-12-05-rapidity-cut.md) adds `delta_y_max` to skip
+  pairs far from a cell's flow rapidity and records accuracy and timing. It
+  also explains why the 3D driver evaluates cells in the lab frame: MUSIC
+  writes the Cartesian `u^z` (the eta_s shift of `bbe3447` is reverted).
 
 - [OpenMP fluid-cell loops](2026-12-05-openmp-cell-loops.md) runs both cell
   loops on several threads with per-thread scratch and accumulators, and
