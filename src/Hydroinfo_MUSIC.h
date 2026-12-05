@@ -48,6 +48,7 @@ class Hydroinfo_MUSIC {
     double get_hydro_dy() const { return dy_; }
     double get_hydro_deta() const { return deta_; }
     double get_hydro_x_min() const { return x_min_; }
+    double get_hydro_eta_min() const { return eta_min_; }
     std::size_t get_number_of_fluid_cells_3d() const { return cells_.size(); }
 
     bool isBoostInvariant() const { return boost_invariant_; }
