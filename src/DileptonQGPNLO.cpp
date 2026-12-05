@@ -30,6 +30,9 @@ DileptonQGPNLO::DileptonQGPNLO(
     : ThermalDilepton {paraRdr_in, emissionProcess} {
     ratePath_ = paraRdr_in->getRatePath();
     readInEmissionTables(emissionProcess);
+    // The GSL error handler is process-global. Install it here, before any
+    // rate is evaluated, so the threads of the cell loop do not write it.
+    gsl_set_error_handler(&error_handler_nlo);
     prefac1_ = (2. / 3.) * pow(hbarC, -4.) * pow(alphaEM, 2.);
     prefac2_ = 3. * pow(M_PI, 3.);
 }
@@ -65,7 +68,6 @@ double DileptonQGPNLO::nB(double x) {
 // double DileptonQGPNLO::l3f(double x) { return -gsl_sf_fermi_dirac_2(-x); }
 
 double DileptonQGPNLO::l1f(double x) {
-    gsl_set_error_handler(&error_handler_nlo);
     gsl_sf_result result;
     int status = gsl_sf_fermi_dirac_0_e(-x, &result);
 
@@ -76,7 +78,6 @@ double DileptonQGPNLO::l1f(double x) {
     return result.val;
 }
 double DileptonQGPNLO::l2f(double x) {
-    gsl_set_error_handler(&error_handler_nlo);
     gsl_sf_result result;
     int status = gsl_sf_fermi_dirac_1_e(-x, &result);
 
@@ -87,7 +88,6 @@ double DileptonQGPNLO::l2f(double x) {
     return -result.val;
 }
 double DileptonQGPNLO::l3f(double x) {
-    gsl_set_error_handler(&error_handler_nlo);
     gsl_sf_result result;
     int status = gsl_sf_fermi_dirac_2_e(-x, &result);
     if (status != GSL_SUCCESS) {

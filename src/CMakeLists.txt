@@ -28,6 +28,11 @@ else (link_with_lib)
     target_link_libraries(${exename} ${HDF5_LIBRARIES} ${GSL_LIBRARIES})
 endif (link_with_lib)
 
+if (use_openmp AND OpenMP_CXX_FOUND)
+    target_link_libraries(${libname} OpenMP::OpenMP_CXX)
+    target_link_libraries(${exename} OpenMP::OpenMP_CXX)
+endif ()
+
 install(TARGETS ${exename} ${libname}
         RUNTIME DESTINATION ${CMAKE_HOME_DIRECTORY}
         LIBRARY DESTINATION lib

@@ -88,24 +88,52 @@ ThermalPhoton::ThermalPhoton(
     }
 
     const auto bins = static_cast<std::size_t>(np) * nrapidity;
-    spectra.resize(bins, norder);
+    tallies_.resize(1);
+    Tally &tally = tallies_[0];
+    tally.spectra.resize(bins, norder);
 
     const int flag = differential ? paraRdr->getVal("differential_flag") : 0;
     if (flag == 1 || flag >= 10) {
-        temperature_tau.configure(
+        tally.temperature_tau.configure(
             paraRdr->getVal("nTcut"), paraRdr->getVal("nTaucut"),
             paraRdr->getVal("T_cutlow"), paraRdr->getVal("T_cuthigh"),
             paraRdr->getVal("tau_start"), paraRdr->getVal("tau_end"), norder,
             np);
     }
     if (flag == 2 || flag >= 10) {
-        x_tau.configure(
+        tally.x_tau.configure(
             paraRdr->getVal("n_xperp_cut"), paraRdr->getVal("nTaucut"),
             paraRdr->getVal("xperp_cutlow"), paraRdr->getVal("xperp_cuthigh"),
             paraRdr->getVal("tau_start"), paraRdr->getVal("tau_end"), norder);
     }
-    if (temperature_tau.count > 0 || x_tau.count > 0) {
-        cell_spectra.resize(bins, norder);
+    if (tally.temperature_tau.count > 0 || tally.x_tau.count > 0) {
+        tally.cell_spectra.resize(bins, norder);
+    }
+}
+
+void ThermalPhoton::setThreadCount(int n) {
+    if (n < 1) {
+        throw std::invalid_argument("The thread count must be positive.");
+    }
+    // New slots copy the layout of slot 0 with zeroed sums.
+    Tally empty = tallies_[0];
+    empty.spectra.clear();
+    empty.cell_spectra.clear();
+    empty.temperature_tau.clear();
+    empty.x_tau.clear();
+    tallies_.resize(n, empty);
+}
+
+void ThermalPhoton::mergeThreadSpectra() {
+    Tally &merged = tallies_[0];
+    for (std::size_t slot = 1; slot < tallies_.size(); ++slot) {
+        Tally &tally = tallies_[slot];
+        merged.spectra.add(tally.spectra);
+        merged.temperature_tau.add(tally.temperature_tau);
+        merged.x_tau.add(tally.x_tau);
+        tally.spectra.clear();
+        tally.temperature_tau.clear();
+        tally.x_tau.clear();
     }
 }
 
@@ -334,6 +362,20 @@ void ThermalPhoton::DifferentialSpectra::configure(
     pt_yields.resize(size * pt_bins);
 }
 
+void ThermalPhoton::DifferentialSpectra::clear() {
+    moments.clear();
+    std::fill(pt_yields.begin(), pt_yields.end(), std::array<double, 4> {});
+}
+
+void ThermalPhoton::DifferentialSpectra::add(const DifferentialSpectra &other) {
+    moments.add(other.moments);
+    for (std::size_t i = 0; i < pt_yields.size(); ++i) {
+        for (std::size_t component = 0; component < 4; ++component) {
+            pt_yields[i][component] += other.pt_yields[i][component];
+        }
+    }
+}
+
 int ThermalPhoton::DifferentialSpectra::bin(
     double coordinate, double tau) const {
     constexpr double tolerance = 1e-8;
@@ -355,7 +397,7 @@ int ThermalPhoton::DifferentialSpectra::bin(
 void ThermalPhoton::accumulateCell(
     vector<double> &energy, vector<double> &shear, vector<double> &bulk,
     double temperature, double muB, const vector<double> &volume,
-    double fraction, double tau, double x, CellRateBuffer &rates) {
+    double fraction, double tau, double x, CellRateBuffer &rates, int slot) {
     if (energy.size() != volume.size() * nrapidity * nphi * np) {
         throw std::invalid_argument(
             "Photon rate grid and cell volumes disagree.");
@@ -371,11 +413,12 @@ void ThermalPhoton::accumulateCell(
         energy, shear, bulk, temperature, muB, equilibrium_rate, shear_rate,
         bulk_rate);
 
-    const int temperature_bin = temperature_tau.bin(temperature, tau);
-    const int x_bin = x_tau.bin(x, tau);
+    Tally &tally = tallies_[slot];
+    const int temperature_bin = tally.temperature_tau.bin(temperature, tau);
+    const int x_bin = tally.x_tau.bin(x, tau);
     const bool use_diagnostics = temperature_bin >= 0 || x_bin >= 0;
-    Moments &destination = use_diagnostics ? cell_spectra : spectra;
-    if (use_diagnostics) cell_spectra.clear();
+    Moments &destination = use_diagnostics ? tally.cell_spectra : tally.spectra;
+    if (use_diagnostics) tally.cell_spectra.clear();
 
     const auto eta_stride = static_cast<std::size_t>(nrapidity) * nphi * np;
     std::size_t momentum = 0;
@@ -407,13 +450,16 @@ void ThermalPhoton::accumulateCell(
     }
 
     if (use_diagnostics) {
-        spectra.add(cell_spectra);
-        accumulateDifferentialSpectra(cell_spectra, temperature_bin, x_bin);
+        tally.spectra.add(tally.cell_spectra);
+        accumulateDifferentialSpectra(tally, temperature_bin, x_bin);
     }
 }
 
 void ThermalPhoton::accumulateDifferentialSpectra(
-    const Moments &cell, int temperature_bin, int x_bin) {
+    Tally &tally, int temperature_bin, int x_bin) {
+    const Moments &cell = tally.cell_spectra;
+    DifferentialSpectra &temperature_tau = tally.temperature_tau;
+    DifferentialSpectra &x_tau = tally.x_tau;
     for (int iy = 0; iy < nrapidity; ++iy) {
         const double y_weight = midrapidity_weights[iy];
         if (y_weight == 0.) continue;
@@ -586,14 +632,15 @@ void ThermalPhoton::outputPhoton_SpvnpT_shell(const string &path) const {
     const string prefix = path + emissionProcess_name + "_Spvn_";
     for (int component = 0; component < ComponentCount; ++component) {
         outputSpectrum(
-            prefix, photon_labels[component], spectra,
+            prefix, photon_labels[component], tallies_[0].spectra,
             static_cast<Component>(component), false);
     }
-    if (temperature_tau.count > 0) {
-        outputDifferentialSpectra(path, "dTdtau", temperature_tau);
+    const Tally &merged = tallies_[0];
+    if (merged.temperature_tau.count > 0) {
+        outputDifferentialSpectra(path, "dTdtau", merged.temperature_tau);
     }
-    if (x_tau.count > 0) {
-        outputDifferentialSpectra(path, "dxperpdtau", x_tau);
+    if (merged.x_tau.count > 0) {
+        outputDifferentialSpectra(path, "dxperpdtau", merged.x_tau);
     }
 }
 
@@ -629,14 +676,13 @@ void ThermalPhoton::interpolation2D_bilinear(
     if (idx_X < 0 || idx_X > tb_sizeX - 2) {
         // outside the table in T: keep the index in range and linearly
         // extrapolate from the edge interval
-        if (!bWarnedTOutOfRange_) {
+        if (!bWarnedTOutOfRange_.exchange(true)) {
             cout << "[ThermalPhoton::interpolation2D_bilinear] Warning: "
                  << emissionProcess_name << ": T = " << varX
                  << " GeV is outside the rate table range [" << varX_min << ", "
                  << varX_min + (tb_sizeX - 1) * dX
                  << "] GeV; extrapolating. (Further warnings suppressed.)"
                  << endl;
-            bWarnedTOutOfRange_ = true;
         }
         idx_X = std::max(0, std::min(idx_X, tb_sizeX - 2));
     }

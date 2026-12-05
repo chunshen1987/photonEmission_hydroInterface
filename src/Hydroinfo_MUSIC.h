@@ -55,6 +55,9 @@ class Hydroinfo_MUSIC {
     void readHydroData(HydroReadMode read_mode);
     void getHydroValues(
         double x, double y, double z, double t, fluidCell *info);
+    // getHydroValues builds its lookup index on first use. Call this before
+    // querying from several threads.
+    void prepareInterpolation();
     void get_hydro_cell_info_3d(
         std::size_t cell_id, fluidCell_3D_new &info) const;
     void output_temperature_evolution(std::string filename_base);

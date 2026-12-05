@@ -1,6 +1,7 @@
 #ifndef SRC_THERMALPHOTON_H_
 #define SRC_THERMALPHOTON_H_
 
+#include <atomic>
 #include <cmath>
 #include <fstream>
 #include <memory>
@@ -48,7 +49,7 @@ class ThermalPhoton {
     bool bShearVisCorr_;
     bool bBulkVisCorr_;
     bool bPolyakovSuppression_;
-    bool bWarnedTOutOfRange_;
+    std::atomic<bool> bWarnedTOutOfRange_;
 
     // photon emission rate
     std::unique_ptr<Table2D> Photonemission_eqrateTable_ptr;
@@ -69,8 +70,6 @@ class ThermalPhoton {
     std::string emissionProcess_name;
     std::vector<double> p, p_weight, y, midrapidity_weights, theta;
     AzimuthalQuadrature azimuth;
-    Moments spectra;
-    Moments cell_spectra;
 
     // The differential diagnostics use the first four photon components.
     struct DifferentialSpectra {
@@ -85,11 +84,21 @@ class ThermalPhoton {
             int bins, int tau_bins, double lower, double upper,
             double tau_lower, double tau_upper, int orders, int pt_bins = 0);
         int bin(double coordinate, double tau) const;
+        void clear();
+        void add(const DifferentialSpectra &other);
     };
 
-    DifferentialSpectra temperature_tau, x_tau;
+    // Everything one thread accumulates. Slot 0 receives the merged sums
+    // and is the one written out.
+    struct Tally {
+        Moments spectra;
+        Moments cell_spectra;  // scratch for one cell with diagnostics on
+        DifferentialSpectra temperature_tau, x_tau;
+    };
+    std::vector<Tally> tallies_;
+
     void accumulateDifferentialSpectra(
-        const Moments &cell, int temperature_bin, int x_bin);
+        Tally &tally, int temperature_bin, int x_bin);
     void outputDifferentialSpectra(
         const std::string &path, const std::string &suffix,
         const DifferentialSpectra &spectra) const;
@@ -123,7 +132,15 @@ class ThermalPhoton {
     double getPhoton_phiweight(int i) const { return azimuth.weight(i); }
     double getPhotontheta(int i) { return theta[i]; }
     double getPhotonrapidity(int i) { return y[i]; }
-    const Moments &getSpectrum() const { return spectra; }
+    // The merged spectrum; call mergeThreadSpectra() first after
+    // accumulating from several threads.
+    const Moments &getSpectrum() const { return tallies_[0].spectra; }
+
+    // Give each of n threads its own accumulator. Call before accumulating.
+    void setThreadCount(int n);
+    // Add the moments of slots 1, 2, ... into slot 0 in that order and
+    // clear them.
+    void mergeThreadSpectra();
 
     virtual void analyticRates(
         double T, std::vector<double> &Eq, std::vector<double> &eqrate_ptr);
@@ -155,7 +172,7 @@ class ThermalPhoton {
         std::vector<double> &energy, std::vector<double> &shear,
         std::vector<double> &bulk, double temperature, double muB,
         const std::vector<double> &volume, double fraction, double tau,
-        double x, CellRateBuffer &rates);
+        double x, CellRateBuffer &rates, int slot = 0);
     void outputPhoton_SpvnpT_shell(const std::string &path) const;
     void outputTotalSpectrum(
         const std::string &path, const Moments &total) const;

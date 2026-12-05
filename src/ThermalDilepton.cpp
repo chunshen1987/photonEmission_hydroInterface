@@ -79,10 +79,27 @@ ThermalDilepton::ThermalDilepton(
         MInv_[i] = m_i + i * dMInv_;
     }
 
-    spectra.resize(static_cast<std::size_t>(nMInv_) * np, norder_);
+    spectra_.resize(1);
+    spectra_[0].resize(static_cast<std::size_t>(nMInv_) * np, norder_);
 }
 
 ThermalDilepton::~ThermalDilepton() = default;
+
+void ThermalDilepton::setThreadCount(int n) {
+    if (n < 1) {
+        throw std::invalid_argument("The thread count must be positive.");
+    }
+    auto empty = spectra_[0];
+    empty.clear();
+    spectra_.resize(n, empty);
+}
+
+void ThermalDilepton::mergeThreadSpectra() {
+    for (std::size_t slot = 1; slot < spectra_.size(); ++slot) {
+        spectra_[0].add(spectra_[slot]);
+        spectra_[slot].clear();
+    }
+}
 
 bool ThermalDilepton::rho_LO_small_k(
     double o, double k, double mu, double &rT, double &rL) {
@@ -136,7 +153,8 @@ void ThermalDilepton::getEmissionRate(
 
 void ThermalDilepton::accumulateCell(
     vector<double> &energy, double temperature, double muB,
-    const vector<double> &volume, double fraction, CellRateBuffer &rates) {
+    const vector<double> &volume, double fraction, CellRateBuffer &rates,
+    int slot) {
     if (energy.size() != volume.size() * nMInv_ * nrapidity * nphi * np) {
         throw std::invalid_argument(
             "Dilepton rate grid and cell volumes disagree.");
@@ -171,7 +189,7 @@ void ThermalDilepton::accumulateCell(
                     }
                     point += eta_stride;
                 }
-                azimuth.add(spectra, im * np + ip, j, yields);
+                azimuth.add(spectra_[slot], im * np + ip, j, yields);
             }
         }
     }
@@ -185,6 +203,7 @@ void ThermalDilepton::outputSpectrum(
     differential << scientific << setprecision(6);
     integrated << scientific << setprecision(6);
     constexpr double epsilon = 1e-15;
+    const auto &spectra = spectra_[0];
 
     std::vector<FourierMoment> mass_moments(norder_);
     for (int im = 0; im < nMInv_; ++im) {

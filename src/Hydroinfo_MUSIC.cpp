@@ -209,6 +209,10 @@ void Hydroinfo_MUSIC::build_index() {
     }
 }
 
+void Hydroinfo_MUSIC::prepareInterpolation() {
+    if (!cells_.empty() && cell_indices_.empty()) build_index();
+}
+
 void Hydroinfo_MUSIC::getHydroValues(
     double x, double y, double z, double t, fluidCell *info) {
     *info = fluidCell {};

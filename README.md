@@ -3,6 +3,14 @@ photonEmission_hydroInterface
 
 The interface between hydrodynamic evolution and thermal photon emission
 
+## Multithreading
+
+The fluid-cell loops run in parallel with OpenMP when CMake finds it (on
+macOS with Apple Clang, install Homebrew's `libomp`). Set the thread count
+with `OMP_NUM_THREADS`. Configure with `-Duse_openmp=OFF` for a serial
+build. For a fixed thread count the results are reproducible from run to
+run.
+
 ## Streaming hydro cells from C++
 
 Link against the CMake `hydro_photonEmission` library and construct one
@@ -30,5 +38,9 @@ rapidity as the fifth argument so the rate uses `y - rapidity_shift`.
 
 The integrator applies the configured temperature cuts. A caller can
 also check `acceptsMusicTemperature(T)` before preparing the full cell.
-Submit cells serially to each accumulator and call `outputPhotonSpvn()`
-after the final cell to write the photon and dilepton observables.
+Cells can be submitted serially, or concurrently from the threads of one
+OpenMP parallel region with at most as many threads as
+`omp_get_max_threads()` returned when the `PhotonEmission` was
+constructed. Each thread accumulates separately. Call `outputPhotonSpvn()`
+after the final cell; it sums the threads' moments and writes the photon
+and dilepton observables.

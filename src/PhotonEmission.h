@@ -41,23 +41,35 @@ class PhotonEmission {
     bool dilepton_enabled_;
     int dilepton_rate_order_;  // 0: LO, 1: NLO
 
-    std::vector<double> Eq_localrest_Tb;
-    std::vector<double> pi_photon_Tb;
-    std::vector<double> bulkPi_Tb;
-    std::vector<double> bulkPi_qgp_Tb;
-
-    std::vector<double> dilepton_Eq_localrest_Tb;
-    CellRateBuffer cell_rates;
+    // Scratch for one cell: local-rest-frame energies, shear and bulk inputs
+    // on the momentum grid for each spacetime rapidity node, and the rates.
+    struct CellWorkspace {
+        int eta_count = 0;
+        std::vector<double> energy;
+        std::vector<double> shear;
+        std::vector<double> hadron_bulk;
+        std::vector<double> qgp_bulk;
+        std::vector<double> dilepton_energy;
+        std::vector<double> volume;
+        CellRateBuffer rates;
+    };
+    // One workspace per OpenMP thread. Each thread also accumulates into
+    // its own slot of every channel; mergeThreadResults() sums the slots.
+    int thread_count_;
+    std::vector<CellWorkspace> workspaces_;
+    void resizeWorkspace(CellWorkspace &workspace, int eta_count) const;
+    int threadSlot() const;
+    void mergeThreadResults();
 
     std::vector<ThermalPhoton *> qgp_channels, hadron_channels,
         individual_hadrons;
     void accumulateCell(
         double temperature, double muB, double tau, double x,
-        const std::vector<double> &volume);
+        const std::vector<double> &volume, CellWorkspace &workspace, int slot);
 
-    // Momentum grids and work space for the MUSIC cell integrator.
+    // Momentum grids for the MUSIC cell integrator, shared by all threads.
     std::vector<double> music_pt, music_y, music_dilepton_y, music_mass;
-    std::vector<double> music_sin_phi, music_cos_phi, music_volume;
+    std::vector<double> music_sin_phi, music_cos_phi;
     void prepareMusicCells();
 
     // photon production processes
@@ -104,6 +116,9 @@ class PhotonEmission {
     // Momentum rapidities are evaluated in the Cartesian frame of the cell
     // as y - rapidity_shift. Supply zero when the cell is in the lab frame.
     // The cell's pi11 ... pi23 give the shear stress in the fluid rest frame.
+    // Cells may be added concurrently from the threads of one OpenMP
+    // parallel region of at most as many threads as omp_get_max_threads()
+    // returned when this object was constructed.
     void addMusicCell(
         const fluidCell_3D_new &cell, double tau, double x, double volume,
         double rapidity_shift = 0.);
@@ -115,6 +130,7 @@ class PhotonEmission {
     void addMusicCell(
         const fluidCell_3D_new &cell, const std::array<double, 10> &pi,
         double tau, double x, double volume, double rapidity_shift = 0.);
+    // Merges the per-thread moments, then writes the observables.
     void outputPhotonSpvn();
 };
 

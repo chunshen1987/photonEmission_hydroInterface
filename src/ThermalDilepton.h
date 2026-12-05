@@ -41,7 +41,8 @@ class ThermalDilepton {
     std::string emissionProcess_name;
     std::vector<double> p, p_weight, y, theta, MInv_;
     AzimuthalQuadrature azimuth;
-    SpectrumMoments<PolarizationCount> spectra;
+    // One accumulator per thread. Slot 0 receives the merged sums.
+    std::vector<SpectrumMoments<PolarizationCount>> spectra_;
     void outputSpectrum(
         const std::string &path, const std::string &label,
         Polarization polarization) const;
@@ -102,7 +103,11 @@ class ThermalDilepton {
     void accumulateCell(
         std::vector<double> &energy, double temperature, double muB,
         const std::vector<double> &volume, double fraction,
-        CellRateBuffer &rates);
+        CellRateBuffer &rates, int slot = 0);
+    // Give each of n threads its own accumulator. Call before accumulating.
+    void setThreadCount(int n);
+    // Add slots 1, 2, ... into slot 0 in that order and clear them.
+    void mergeThreadSpectra();
     void outputPhoton_SpvnpT_shell(const std::string &path) const;
 };
 

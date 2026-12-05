@@ -1,5 +1,9 @@
 # Investigation reports
 
+- [OpenMP fluid-cell loops](2026-12-05-openmp-cell-loops.md) runs both cell
+  loops on several threads with per-thread scratch and accumulators, and
+  records output identity and thread scaling.
+
 - [Dilepton emission switches](2026-12-04-dilepton-switches.md) adds
   `turn_on_dilepton` and `dilepton_rate_order` (NLO by default) so at most one
   dilepton rate is computed, with regression and timing checks.
