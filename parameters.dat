@@ -28,7 +28,7 @@ dilepton_mass_f = 3.0         # the largest dilepton mass (GeV)
 dilepton_y_i = 0.0            # the dilepton rapidity integration limit
 dilepton_y_f = 1.0            # the dilepton rapidity integration limit
 dileptonType = 0              # 0: electron, 1: muon
-alpha_s = 0.2
+alpha_s = 0.2                 # strong coupling g_s^2/(4 pi) for the QGP photon and dilepton rates
 
 norder = 5                    # Fourier orders n = 0..norder-1 (5: up to v4)
 turn_on_muB = 1               # flag to include muB dependence in photon rates

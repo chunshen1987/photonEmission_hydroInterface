@@ -203,9 +203,12 @@ void ThermalPhoton::readEmissionrate(string emissionProcess) {
     // interpolation precisions;
     // take ratio of viscous rates w.r.t eq. rates for faster performance
     for (int i = 0; i < EmissionrateTb_sizeX; i++) {
+        const double T = EmissionrateTb_Xmin + i * EmissionrateTb_dX;
         for (int j = 0; j < EmissionrateTb_sizeY; j++) {
-            Emission_eqrateTb_ptr[i][j] =
-                log(Photonemission_eqrateTable_ptr->getTbdata(i, j) + 1e-30);
+            const double rate = Photonemission_eqrateTable_ptr->getTbdata(i, j);
+            const double scaled_rate =
+                rate * tabulatedRateScale(T, EmissionrateTb_Yidxptr[j], rate);
+            Emission_eqrateTb_ptr[i][j] = log(scaled_rate + 1e-30);
             if (bShearVisCorr_) {
                 Emission_viscous_rateTb_ptr[i][j] =
                     (Photonemission_viscous_rateTable_ptr->getTbdata(i, j)

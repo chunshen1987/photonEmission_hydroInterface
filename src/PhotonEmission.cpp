@@ -140,6 +140,9 @@ void PhotonEmission::print_hydroGridinfo() {
     cout << "Photon momentum rapidity: " << paraRdr->getVal("photon_y_i")
          << " to " << paraRdr->getVal("photon_y_f") << ", n_y =" << nrapidity
          << endl;
+    cout << "QGP photon and dilepton rates: alpha_s = "
+         << paraRdr->getVal("alpha_s")
+         << " (tabulated QGP 2->2 photon rates rescaled from g_s = 2)" << endl;
     cout << "Calculate individual channels in Hadron Resonance Gas phase: ";
     if (calHGIdFlag == 0) {
         cout << " No! " << endl;

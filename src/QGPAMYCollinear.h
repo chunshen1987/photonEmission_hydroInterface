@@ -18,6 +18,9 @@ class QGPAMYCollinear : public ThermalPhoton {
     void NetBaryonCorrection(
         double T, double muB, std::vector<double> &Eq,
         std::vector<double> &eqrate_ptr);
+
+  private:
+    double gs_;  // strong coupling, g_s = sqrt(4 pi alpha_s)
 };
 
 #endif

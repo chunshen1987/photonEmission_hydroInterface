@@ -1,8 +1,10 @@
 #ifndef SRC_THERMALPHOTON_H_
 #define SRC_THERMALPHOTON_H_
 
+#include <cmath>
 #include <fstream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -10,6 +12,15 @@
 #include "ParameterReader.h"
 #include "SpectrumMoments.h"
 #include "Table2D.h"
+
+// Strong coupling g_s from alpha_s = g_s^2 / (4 pi), the convention of the
+// dilepton rates, so both use the same alpha_s parameter.
+inline double strong_coupling_from_alpha_s(double alpha_s) {
+    if (!(alpha_s > 0.)) {
+        throw std::invalid_argument("alpha_s must be positive.");
+    }
+    return std::sqrt(4. * M_PI * alpha_s);
+}
 
 class ThermalPhoton {
   public:
@@ -116,6 +127,14 @@ class ThermalPhoton {
 
     virtual void analyticRates(
         double T, std::vector<double> &Eq, std::vector<double> &eqrate_ptr);
+    // Factor applied to a tabulated equilibrium rate at (T, E) when the
+    // table is loaded, e.g. to change the coupling it was computed with.
+    // Tabulated viscous corrections are stored relative to the equilibrium
+    // rate, so they follow the same factor.
+    virtual double tabulatedRateScale(
+        double T, double E, double tabulated_rate) const {
+        return 1.;
+    }
     virtual void NetBaryonCorrection(
         double T, double muB, std::vector<double> &Eq,
         std::vector<double> &eqrate_ptr) {}

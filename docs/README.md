@@ -1,5 +1,9 @@
 # Investigation reports
 
+- [Strong coupling in the QGP photon rates](2026-12-04-qgp-photon-coupling.md)
+  makes the QGP photon channels use the `alpha_s` parameter, rescales the
+  `g_s = 2` tables with the leading-log structure, and records the checks.
+
 - [Momentum and azimuthal quadrature](2026-12-04-momentum-quadrature.md)
   switches to log-pT Gauss–Legendre and uniform azimuthal nodes, lowers the
   defaults to `np=12`, `nphi=24`, `norder=5`, and records the accuracy and
