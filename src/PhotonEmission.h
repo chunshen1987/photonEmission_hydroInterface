@@ -37,6 +37,8 @@ class PhotonEmission {
     int turn_off_transverse_flow;
     int turn_on_muB_;
     int calHGIdFlag;
+    bool dilepton_enabled_;
+    int dilepton_rate_order_;  // 0: LO, 1: NLO
 
     std::vector<double> Eq_localrest_Tb;
     std::vector<double> pi_photon_Tb;
@@ -74,8 +76,8 @@ class PhotonEmission {
     std::unique_ptr<ThermalPhoton> photon_rho;
     std::unique_ptr<ThermalPhoton> photon_pirho_omegat;
 
-    std::unique_ptr<ThermalDilepton> dilepton_QGPLO;
-    std::unique_ptr<ThermalDilepton> dilepton_QGPNLO;
+    // QGP dilepton channel: LO or NLO rate, or none if dileptons are off.
+    std::unique_ptr<ThermalDilepton> dilepton_;
 
   public:
     PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in);

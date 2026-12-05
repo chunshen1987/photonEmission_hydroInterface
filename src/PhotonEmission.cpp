@@ -9,6 +9,7 @@
 #include <iostream>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include "Arsenal.h"
@@ -64,6 +65,13 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
     nphi = paraRdr->getVal("nphi");
     nrapidity = paraRdr->getVal("nrapidity");
     nMInv_ = paraRdr->getVal("nMInv");
+    dilepton_enabled_ = paraRdr->getVal("turn_on_dilepton", 1) == 1;
+    dilepton_rate_order_ =
+        static_cast<int>(paraRdr->getVal("dilepton_rate_order", 1));
+    if (dilepton_rate_order_ != 0 && dilepton_rate_order_ != 1) {
+        throw std::invalid_argument(
+            "dilepton_rate_order must be 0 (LO) or 1 (NLO).");
+    }
 
     set_hydroGridinfo();
     print_hydroGridinfo();
@@ -71,7 +79,8 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
     // read the photon emission rate tables
     InitializePhotonEmissionRateTables();
 
-    dilepton_nRapidity_ = dilepton_QGPNLO->get_nRapidity();
+    dilepton_nRapidity_ = dilepton_ ? dilepton_->get_nRapidity() : 0;
+    if (!dilepton_) nMInv_ = 0;
 }
 
 void PhotonEmission::set_hydroGridinfo() {
@@ -143,6 +152,13 @@ void PhotonEmission::print_hydroGridinfo() {
     cout << "QGP photon and dilepton rates: alpha_s = "
          << paraRdr->getVal("alpha_s")
          << " (tabulated QGP 2->2 photon rates rescaled from g_s = 2)" << endl;
+    cout << "Dilepton emission: ";
+    if (dilepton_enabled_) {
+        cout << (dilepton_rate_order_ == 0 ? "LO" : "NLO") << " QGP rate, "
+             << "n_M = " << nMInv_ << endl;
+    } else {
+        cout << "off" << endl;
+    }
     cout << "Calculate individual channels in Hadron Resonance Gas phase: ";
     if (calHGIdFlag == 0) {
         cout << " No! " << endl;
@@ -171,10 +187,13 @@ void PhotonEmission::InitializePhotonEmissionRateTables() {
         photon_QGP_collinear->update_rates_with_polyakov_suppression();
     }
 
-    dilepton_QGPLO = std::unique_ptr<ThermalDilepton>(
-        new DileptonQGPLO(paraRdr, "Dilepton_QGPLO"));
-    dilepton_QGPNLO = std::unique_ptr<ThermalDilepton>(
-        new DileptonQGPNLO(paraRdr, "Dilepton_QGPNLO"));
+    if (dilepton_enabled_ && dilepton_rate_order_ == 0) {
+        dilepton_ = std::unique_ptr<ThermalDilepton>(
+            new DileptonQGPLO(paraRdr, "Dilepton_QGPLO"));
+    } else if (dilepton_enabled_) {
+        dilepton_ = std::unique_ptr<ThermalDilepton>(
+            new DileptonQGPNLO(paraRdr, "Dilepton_QGPNLO"));
+    }
 
     photon_HG_meson = std::unique_ptr<ThermalPhoton>(
         new ThermalPhoton(paraRdr, "HG_2to2_meson_total"));
@@ -271,7 +290,7 @@ void PhotonEmission::calPhotonemission(
     }
     std::vector<double> dilepton_y(dilepton_nRapidity_);
     for (int k = 0; k < dilepton_nRapidity_; k++) {
-        dilepton_y[k] = dilepton_QGPNLO->getDileptonRapidity(k);
+        dilepton_y[k] = dilepton_->getDileptonRapidity(k);
     }
     for (int l = 0; l < np; l++) {
         p_q[l] = photon_QGP_2_to_2->getPhotonp(l);
@@ -284,7 +303,7 @@ void PhotonEmission::calPhotonemission(
 
     std::vector<double> MInv(nMInv_);
     for (int j = 0; j < nMInv_; j++) {
-        MInv[j] = dilepton_QGPLO->getDileptonMinv(j);
+        MInv[j] = dilepton_->getDileptonMinv(j);
     }
 
     // Keep the historical mirrored half-range for nonnegative eta_i.
@@ -561,7 +580,7 @@ void PhotonEmission::prepareMusicCells() {
         music_y[k] = photon_QGP_2_to_2->getPhotonrapidity(k);
     }
     for (int k = 0; k < dilepton_nRapidity_; k++) {
-        music_dilepton_y[k] = dilepton_QGPNLO->getDileptonRapidity(k);
+        music_dilepton_y[k] = dilepton_->getDileptonRapidity(k);
     }
     for (int l = 0; l < np; l++) {
         music_pt[l] = photon_QGP_2_to_2->getPhotonp(l);
@@ -572,7 +591,7 @@ void PhotonEmission::prepareMusicCells() {
         music_cos_phi[m] = cos(phi);
     }
     for (int j = 0; j < nMInv_; j++) {
-        music_mass[j] = dilepton_QGPLO->getDileptonMinv(j);
+        music_mass[j] = dilepton_->getDileptonMinv(j);
     }
 
     const int Eqtb_length = nrapidity * np * nphi;
@@ -746,12 +765,11 @@ void PhotonEmission::accumulateCell(
                 Eq_localrest_Tb, pi_photon_Tb, bulkPi_qgp_Tb, temperature, muB,
                 volume, qgp_fraction, tau, x, cell_rates);
         }
-        dilepton_QGPLO->accumulateCell(
-            dilepton_Eq_localrest_Tb, temperature, muB, volume, qgp_fraction,
-            cell_rates);
-        dilepton_QGPNLO->accumulateCell(
-            dilepton_Eq_localrest_Tb, temperature, muB, volume, qgp_fraction,
-            cell_rates);
+        if (dilepton_) {
+            dilepton_->accumulateCell(
+                dilepton_Eq_localrest_Tb, temperature, muB, volume,
+                qgp_fraction, cell_rates);
+        }
     }
     const double hadron_fraction = 1. - qgp_fraction;
     if (hadron_fraction > 0.) {
@@ -782,7 +800,6 @@ void PhotonEmission::outputPhotonSpvn() {
     for (const auto *channel : individual_hadrons) {
         channel->outputPhoton_SpvnpT_shell(output_path);
     }
-    dilepton_QGPLO->outputPhoton_SpvnpT_shell(output_path);
-    dilepton_QGPNLO->outputPhoton_SpvnpT_shell(output_path);
+    if (dilepton_) dilepton_->outputPhoton_SpvnpT_shell(output_path);
     photon_QGP_2_to_2->outputTotalSpectrum(output_path, total);
 }

@@ -1,5 +1,9 @@
 # Investigation reports
 
+- [Dilepton emission switches](2026-12-04-dilepton-switches.md) adds
+  `turn_on_dilepton` and `dilepton_rate_order` (NLO by default) so at most one
+  dilepton rate is computed, with regression and timing checks.
+
 - [Strong coupling in the QGP photon rates](2026-12-04-qgp-photon-coupling.md)
   makes the QGP photon channels use the `alpha_s` parameter, rescales the
   `g_s = 2` tables with the leading-log structure, and records the checks.
