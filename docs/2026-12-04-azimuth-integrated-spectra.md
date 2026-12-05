@@ -11,7 +11,7 @@ diagnostics reuse the cell moments from the same rate evaluation.
 [Dilepton accumulation](../src/ThermalDilepton.cpp) ·
 [Driver](../src/PhotonEmission.cpp).
 
-`nphi` still sets the Gauss–Legendre quadrature resolution. The limits are
+At the time of this note, `nphi` set the Gauss–Legendre quadrature resolution (now a uniform rule; see [momentum quadrature](2026-12-04-momentum-quadrature.md)). The limits are
 fixed at 0 and 2π, and legacy `photon_phi_q_i` and `photon_phi_q_f` entries
 have no effect. The retired files are `photon_total_SpMatrix.dat` and
 `photon_total_eq_SpMatrix.dat`. The phi-integrated `Spvn` families and

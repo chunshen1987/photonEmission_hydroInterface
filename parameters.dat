@@ -13,8 +13,8 @@ neta = 10                     # number of points in eta direction
 eta_i = 0.0                   # beginning of eta interval (nonnegative intervals are mirrored)
 eta_f = 3.0                   # end value of eta slice
 
-np = 20                       # number of points for photon momentum
-nphi = 40                     # azimuthal quadrature points over [0, 2 pi]
+np = 12                       # Gauss-Legendre points in ln(q) over [photon_q_i, photon_q_f]
+nphi = 24                     # uniform azimuthal points over [0, 2 pi), >= 2*norder - 1
 nrapidity = 1                 # number of points for photon rapidity
 
 photon_q_i = 0.2              # the smallest photon momentum to be calculated
@@ -30,7 +30,7 @@ dilepton_y_f = 1.0            # the dilepton rapidity integration limit
 dileptonType = 0              # 0: electron, 1: muon
 alpha_s = 0.2
 
-norder = 10                   # calculate photon vn to norder
+norder = 5                    # Fourier orders n = 0..norder-1 (5: up to v4)
 turn_on_muB = 1               # flag to include muB dependence in photon rates
 
 T_dec = 0.105                 # freeze out temperature (GeV)

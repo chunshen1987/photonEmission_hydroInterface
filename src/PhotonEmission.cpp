@@ -130,8 +130,13 @@ void PhotonEmission::print_hydroGridinfo() {
 
     cout << "Photon momentum: " << paraRdr->getVal("photon_q_i") << " to "
          << paraRdr->getVal("photon_q_f") << " GeV, "
-         << "n_q =" << np << endl;
-    cout << "Photon momentum azimuth: [0, 2 pi], n_phi=" << nphi << endl;
+         << "n_q =" << np
+         << (paraRdr->getVal("photon_q_i") > 0. ? " (Gauss-Legendre in ln q)"
+                                                : " (Gauss-Legendre in q)")
+         << endl;
+    cout << "Photon momentum azimuth: [0, 2 pi), n_phi=" << nphi
+         << " (uniform nodes), harmonics n < " << paraRdr->getVal("norder")
+         << endl;
     cout << "Photon momentum rapidity: " << paraRdr->getVal("photon_y_i")
          << " to " << paraRdr->getVal("photon_y_f") << ", n_y =" << nrapidity
          << endl;

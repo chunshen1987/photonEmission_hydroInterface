@@ -32,8 +32,11 @@ Run from the repo root (all paths are relative to the working directory):
 - Hydro inputs are `results/evolution_all_xyeta.dat` for `hydro_flag=2` or `results/JetData.h5` for `hydro_flag=0`. Generate the MUSIC file with `output_evolution_data=2`.
 - Emission rate tables are read from `ph_rates/` (`rate_<channel>_{eqrate,viscous,bulkvis}.dat`; alternative table sets are zipped in `ph_rates/backups/`).
 - Azimuth-integrated spectra and harmonics are written to `results/`, including
-  `<channel>_{eq_,}{Spvn,Spvn_inte}.dat`. The `nphi` parameter sets the
-  quadrature resolution over the full interval from 0 to 2π.
+  `<channel>_{eq_,}{Spvn,Spvn_inte}.dat`. The `nphi` parameter sets the number
+  of uniform (trapezoidal) azimuthal nodes over [0, 2π) and must be at least
+  `2*norder - 1`; `np` sets Gauss–Legendre nodes in ln pT over
+  [`photon_q_i`, `photon_q_f`] (linear in pT if `photon_q_i <= 0`). Harmonics
+  n = 0 … `norder`-1 are written. See `docs/2026-12-04-momentum-quadrature.md`.
 - `utilities/make_plots.py <results_dir>` plots results; `utilities/generate_jobs.py` builds cluster batch jobs.
 
 ## Architecture

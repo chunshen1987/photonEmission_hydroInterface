@@ -59,9 +59,7 @@ ThermalPhoton::ThermalPhoton(
         dy = 1.0;
     }
 
-    p.resize(np);
-    p_weight.resize(np);
-    gauss_quadrature(np, 1, 0., 0., p_i, p_f, p.data(), p_weight.data());
+    transverse_momentum_quadrature(np, p_i, p_f, p, p_weight);
     azimuth.reset(nphi, norder);
 
     y.resize(nrapidity, 0);

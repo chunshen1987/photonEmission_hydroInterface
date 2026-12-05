@@ -1,5 +1,10 @@
 # Investigation reports
 
+- [Momentum and azimuthal quadrature](2026-12-04-momentum-quadrature.md)
+  switches to log-pT Gauss–Legendre and uniform azimuthal nodes, lowers the
+  defaults to `np=12`, `nphi=24`, `norder=5`, and records the accuracy and
+  timing checks.
+
 - [Emission performance review](2026-12-04-emission-performance-review.md)
   profiles the emission paths and records the LO kernel and HDF5 buffer
   optimizations with follow-up benchmarks.

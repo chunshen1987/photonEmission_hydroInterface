@@ -14,6 +14,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "./Hydroinfo_MUSIC.h"
@@ -25,7 +26,7 @@
 
 using namespace std;
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     Stopwatch sw;
 
     sw.tic();
@@ -52,7 +53,15 @@ int main(int argc, char** argv) {
     gauss_quadrature(
         neta, 1, 0.0, 0.0, eta_i, eta_f, eta.data(), eta_weight.data());
 
-    PhotonEmission thermalPhotons(paraRdr);
+    std::unique_ptr<PhotonEmission> emission;
+    try {
+        emission.reset(new PhotonEmission(paraRdr));
+    } catch (const std::invalid_argument &error) {
+        std::cerr << "Invalid emission parameters: " << error.what()
+                  << std::endl;
+        return 1;
+    }
+    PhotonEmission &thermalPhotons = *emission;
 
     if (read_mode == HydroReadMode::Hdf5) {
         const int buffer_size = paraRdr->getVal("HydroinfoBuffersize");

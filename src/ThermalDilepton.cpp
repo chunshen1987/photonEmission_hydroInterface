@@ -59,9 +59,7 @@ ThermalDilepton::ThermalDilepton(
     double m_i = paraRdr->getVal("dilepton_mass_i");
     double m_f = paraRdr->getVal("dilepton_mass_f");
 
-    p.resize(np);
-    p_weight.resize(np);
-    gauss_quadrature(np, 1, 0., 0., p_i, p_f, p.data(), p_weight.data());
+    transverse_momentum_quadrature(np, p_i, p_f, p, p_weight);
     azimuth.reset(nphi, norder_);
 
     y.resize(nrapidity, 0);

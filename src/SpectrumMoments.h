@@ -68,16 +68,60 @@ class SpectrumMoments {
     std::vector<Moments> data_;
 };
 
+// Transverse-momentum nodes and weights for integrals over [p_i, p_f].
+// For p_i > 0 the rule is Gauss-Legendre in u = ln(p), so the weights
+// include the Jacobian dp = p du. Spectra fall roughly exponentially in p,
+// which is much smoother in ln(p). For smooth spectra about 15 log nodes
+// match 20 linear Gauss-Legendre nodes; see
+// docs/2026-12-04-momentum-quadrature.md for the accuracy of the defaults.
+// A nonpositive lower limit falls back to Gauss-Legendre in p.
+inline void transverse_momentum_quadrature(
+    int nodes, double p_i, double p_f, std::vector<double> &p,
+    std::vector<double> &weight) {
+    if (nodes < 1 || p_f <= p_i) {
+        throw std::invalid_argument(
+            "np must be positive and photon_q_f must exceed photon_q_i.");
+    }
+    p.resize(nodes);
+    weight.resize(nodes);
+    if (p_i <= 0.) {
+        gauss_quadrature(nodes, 1, 0., 0., p_i, p_f, p.data(), weight.data());
+        return;
+    }
+    gauss_quadrature(
+        nodes, 1, 0., 0., std::log(p_i), std::log(p_f), p.data(),
+        weight.data());
+    for (int i = 0; i < nodes; ++i) {
+        p[i] = std::exp(p[i]);
+        weight[i] *= p[i];
+    }
+}
+
+// Uniform (trapezoidal) rule on the periodic interval [0, 2 pi). It
+// integrates every Fourier mode with |k| < nodes exactly, so the computed
+// harmonic n is contaminated only by harmonics k*nodes +- n of the spectrum,
+// which decay exponentially in k for smooth spectra. Gauss-Legendre nodes
+// treat the endpoints as a boundary and need about twice as many points for
+// the same accuracy. Integrands with kinks in phi (the per-cell delta-f
+// regulator in the restricted totals) converge algebraically for both rules.
+// Requiring nodes > 2 (orders - 1) keeps the computed orders from aliasing onto
+// one another.
 class AzimuthalQuadrature {
   public:
     void reset(int nodes, int orders) {
         if (nodes < 1 || orders < 1) {
             throw std::invalid_argument("nphi and norder must be positive.");
         }
+        if (nodes < 2 * orders - 1) {
+            throw std::invalid_argument(
+                "nphi must be at least 2*norder - 1 to resolve the requested "
+                "harmonics.");
+        }
         angles_.resize(nodes);
-        weights_.resize(nodes);
-        gauss_quadrature(
-            nodes, 1, 0., 0., 0., 2. * M_PI, angles_.data(), weights_.data());
+        weights_.assign(nodes, 2. * M_PI / nodes);
+        for (int j = 0; j < nodes; ++j) {
+            angles_[j] = 2. * M_PI * j / nodes;
+        }
         moments_.resize(static_cast<std::size_t>(nodes) * orders);
         for (int j = 0; j < nodes; ++j) {
             for (int n = 0; n < orders; ++n) {
