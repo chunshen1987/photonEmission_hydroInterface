@@ -33,11 +33,10 @@ namespace {
 double mode12_qgp_bulk_input(double bulk_over_enthalpy, double cs2) {
     if (bulk_over_enthalpy == 0.) return 0.;
     const double conformality = 1. / 3. - cs2;
+    // The QGP normalization is singular at c_s^2 = 1/3. Such a cell gets no
+    // bulk viscous correction.
     if (std::abs(conformality) <= std::numeric_limits<float>::epsilon()) {
-        std::cerr << "Nonzero MUSIC bulk pressure with conformal sound speed "
-                     "cannot be normalized for the QGP photon table."
-                  << std::endl;
-        std::exit(EXIT_FAILURE);
+        return 0.;
     }
     // Follow the sign convention of the bundled QGP table and legacy reader.
     return bulk_over_enthalpy / (15. * conformality);
