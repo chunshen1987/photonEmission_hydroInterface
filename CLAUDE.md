@@ -25,17 +25,17 @@ Dependencies: GSL and HDF5 (both found via CMake `find_package`).
 Run from the repo root (all paths are relative to the working directory):
 
 ```bash
-./hydro_photonEmission.e                       # reads parameters.dat
+./hydro_photonEmission.e                       # reads photonParameters.input
 ./hydro_photonEmission.e hydro_flag=2 neta=20   # override any parameter as key=value
 ```
 
-- Parameters: `parameters.dat`, overridable via command-line `key=value`. `ParameterReader` lowercases names, so lookups are case-insensitive.
+- Parameters: `photonParameters.input`, overridable via command-line `key=value`. `ParameterReader` lowercases names, so lookups are case-insensitive.
 - Hydro inputs are `results/evolution_all_xyeta.dat` for `hydro_flag=2` or `results/JetData.h5` for `hydro_flag=0`. Generate the MUSIC file with `output_evolution_data=2`.
 - Emission rate tables are read from `ph_rates/` (a library caller can set another directory with `ParameterReader::setRatePath` before constructing `PhotonEmission`; `rate_<channel>_{eqrate,viscous,bulkvis}.dat`; alternative table sets are zipped in `ph_rates/backups/`).
 - Azimuth-integrated spectra and harmonics are written to `results/`, including
   `<channel>_{eq_,}{Spvn,Spvn_inte}.dat`. `delta_y_max > 0` skips the
   rates of (momentum rapidity, cell) pairs with |y − Y_cell| above it, where
-  Y_cell is the cell's longitudinal flow rapidity (off by default). The `nphi` parameter sets the number
+  Y_cell is the cell's longitudinal flow rapidity (default 3; `<= 0` evaluates every pair). The `nphi` parameter sets the number
   of uniform (trapezoidal) azimuthal nodes over [0, 2π) and must be at least
   `2*norder - 1`; `np` sets Gauss–Legendre nodes in ln pT over
   [`photon_q_i`, `photon_q_f`] (linear in pT if `photon_q_i <= 0`). Harmonics

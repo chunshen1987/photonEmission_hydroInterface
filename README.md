@@ -15,7 +15,7 @@ run.
 
 Link against the CMake `hydro_photonEmission` library and construct one
 `PhotonEmission` per event with a `ParameterReader` loaded from
-`parameters.dat`. Use `hydro_flag = 2` for MUSIC-format thermodynamic
+`photonParameters.input`. Use `hydro_flag = 2` for MUSIC-format thermodynamic
 and flow fields. Create `results/` in the working directory. The rate
 tables are read from `ph_rates/` in the working directory, or from the
 directory set with `paraRdr->setRatePath(path)` (ending with `/`) before

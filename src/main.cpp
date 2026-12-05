@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
 
     sw.tic();
     std::shared_ptr<ParameterReader> paraRdr(new ParameterReader());
-    paraRdr->readFromFile("parameters.dat");
+    paraRdr->readFromFile("photonParameters.input");
     paraRdr->readFromArguments(argc, argv);
 
     const double hydro_flag = paraRdr->getVal("hydro_flag");

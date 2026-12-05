@@ -71,7 +71,7 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
         throw std::invalid_argument(
             "dilepton_rate_order must be 0 (LO) or 1 (NLO).");
     }
-    delta_y_max_ = paraRdr->getVal("delta_y_max", 0.);
+    delta_y_max_ = paraRdr->getVal("delta_y_max", 3.);
 
     set_hydroGridinfo();
     print_hydroGridinfo();

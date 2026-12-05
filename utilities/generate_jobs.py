@@ -93,8 +93,9 @@ def generate_event_folder(cluster_name, working_folder, event_id):
         path.abspath('ph_rates'),
         path.join(path.abspath(event_folder), "ph_rates")), shell=True)
     subprocess.call("ln -s {0:s} {1:s}".format(
-        path.abspath('parameters.dat'),
-        path.join(path.abspath(event_folder), "parameters.dat")), shell=True)
+        path.abspath('photonParameters.input'),
+        path.join(path.abspath(event_folder), "photonParameters.input")),
+        shell=True)
 
 
 def copy_hydro_events(number_of_cores, input_folder, working_folder):

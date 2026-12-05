@@ -44,8 +44,11 @@ these factors. They should be regenerated.
 
 ## The cut
 
-- `delta_y_max` in `parameters.dat`. It defaults to 0 (off), which
-  keeps the existing results.
+- `delta_y_max` in `photonParameters.input`. It was added with a default of 0
+  (off), which kept the existing results. The default is now 3, also in
+  the code for parameter files that omit it. Per the accuracy table
+  below, 3 changes photon yields by at most about 3e-4 at q ≥ 0.2 GeV.
+  Set `delta_y_max = 0` to evaluate every pair.
 - `Y_cell = rapidity_shift + asinh(u^z / sqrt(1 + u_x^2 + u_y^2))`.
   This is the longitudinal flow rapidity in the frame of the momentum
   rapidities. It equals the η node in the 2D driver and `eta_s + asinh(...)`

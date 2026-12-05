@@ -99,10 +99,10 @@ This permits negative rates and spectra once the first-order correction
 exceeds the equilibrium rate. Retaining such a diagnostic can be useful,
 but those bins are outside the regime of a physical linearized spectrum.
 Also, `HydroinfoVisflag` is read only for HDF5. Its description in
-`parameters.dat` leaves that scope implicit. [restricted and unrestricted accumulators](../src/ThermalPhoton.cpp#L533-L561),
+`photonParameters.input` leaves that scope implicit. [restricted and unrestricted accumulators](../src/ThermalPhoton.cpp#L533-L561),
 [total spectrum](../src/PhotonEmission.cpp#L1151-L1158),
 [reader dispatch](../src/main.cpp#L50-L89),
-[parameter description](../parameters.dat#L59-L60).
+[parameter description](../photonParameters.input#L59-L60).
 
 A 3D cell at rest with normalized `pi_xx=pi_yy=-0.12` and inferred
 `pi_zz=0.24` yielded a negative total in all three `2<pT<4 GeV` bins.
@@ -117,7 +117,7 @@ bounds and omit the nonnegative half-domain restriction. With a cell at rest,
 `[-3,3]` at 80 nodes produced twice the yield of `[0,3]` at 40 nodes
 within a relative difference of `1e-5`. Those intervals represent the same requested
 physical coverage if the second interval is mirrored.
-[Parameter bounds](../parameters.dat#L18-L20) ·
+[Parameter bounds](../photonParameters.input#L18-L20) ·
 [eta grid construction](../src/main.cpp#L40-L46) ·
 [mirroring](../src/PhotonEmission.cpp#L285-L303).
 

@@ -21,7 +21,7 @@ photon_q_i = 0.2              # the smallest photon momentum to be calculated
 photon_q_f = 4.0              # the largest photon momentum to be calculated
 photon_y_i = 0.0              # the smallest photon rapidity
 photon_y_f = 0.0              # the largest photon rapidity
-delta_y_max = 0               # skip cell emission at |y - Y_cell| > delta_y_max, where
+delta_y_max = 3               # skip cell emission at |y - Y_cell| > delta_y_max, where
                               # Y_cell is the cell's longitudinal flow rapidity
                               # (eta_s for Bjorken flow); <= 0 keeps every pair.
                               # 3 changes photon yields by < 3e-4 at q >= 0.2 GeV

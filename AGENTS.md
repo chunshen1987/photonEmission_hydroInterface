@@ -24,11 +24,11 @@ cmake -S . -B build
 cmake --build build --parallel 4
 ```
 
-- Run from a directory containing `parameters.dat`, `ph_rates/`, and
+- Run from a directory containing `photonParameters.input`, `ph_rates/`, and
   `results/` with the required hydro files. All three paths resolve from
   the working directory. From the repository root with inputs staged, for
   example, run `./build/src/hydro_photonEmission.e hydro_flag=2 neta=20`.
-  Command-line `key=value` entries override `parameters.dat`. Parameter
+  Command-line `key=value` entries override `photonParameters.input`. Parameter
   names are case-insensitive.
 - `results/` holds both hydro inputs and generated spectra and harmonics.
   Use separate run directories for baseline and modified runs so that
