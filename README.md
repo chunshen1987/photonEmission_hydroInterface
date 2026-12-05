@@ -20,7 +20,11 @@ The cell uses the `fluidCell_3D_new` convention. Temperature and
 baryon chemical potential are in GeV, enthalpy is in GeV/fm³, and the
 shear and bulk stresses are normalized by enthalpy. The three velocity
 components are Cartesian spatial four-velocity components. Provide
-the shear components in the fluid rest frame. For a cell expressed in
+the shear components in the fluid rest frame, or pass the Cartesian
+`pi^{mu nu}` (tt, tx, ty, tz, xx, xy, xz, yy, yz, zz, upper indices) as
+the second argument, `addMusicCell(cell, pi, tau, x, volume)`, which
+skips the boost from the rest frame. The tensor must be transverse to
+the flow and traceless. For a cell expressed in
 a frame boosted along the beam relative to the lab, pass its frame
 rapidity as the fifth argument so the rate uses `y - rapidity_shift`.
 

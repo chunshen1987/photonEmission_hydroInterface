@@ -1,6 +1,7 @@
 #ifndef SRC_PHOTONEMISSION_H_
 #define SRC_PHOTONEMISSION_H_
 
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -79,6 +80,13 @@ class PhotonEmission {
     // QGP dilepton channel: LO or NLO rate, or none if dileptons are off.
     std::unique_ptr<ThermalDilepton> dilepton_;
 
+    // Fill the per-momentum tables of one cell with flow (ux, uy, uz) and
+    // the Cartesian shear stress pi_tz, then accumulate its emission.
+    void accumulateMusicCell(
+        const fluidCell_3D_new &cell, double ux, double uy, double uz,
+        const double (&pi_tz)[4][4], double tau_local, double x_local,
+        double volume, double rapidity_shift);
+
   public:
     PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in);
 
@@ -95,9 +103,18 @@ class PhotonEmission {
     // Milne tau factor and any spacetime rapidity quadrature weight.
     // Momentum rapidities are evaluated in the Cartesian frame of the cell
     // as y - rapidity_shift. Supply zero when the cell is in the lab frame.
+    // The cell's pi11 ... pi23 give the shear stress in the fluid rest frame.
     void addMusicCell(
         const fluidCell_3D_new &cell, double tau, double x, double volume,
         double rapidity_shift = 0.);
+    // The same, with the shear stress pi^{mu nu}/(e + P) given in the cell's
+    // Cartesian frame, upper indices, in the order tt, tx, ty, tz, xx, xy,
+    // xz, yy, yz, zz. It must be transverse to the flow and traceless. This
+    // skips the boost from the rest frame. The cell's pi11 ... pi23 are not
+    // used.
+    void addMusicCell(
+        const fluidCell_3D_new &cell, const std::array<double, 10> &pi,
+        double tau, double x, double volume, double rapidity_shift = 0.);
     void outputPhotonSpvn();
 };
 

@@ -612,14 +612,7 @@ bool PhotonEmission::acceptsMusicTemperature(double temperature) const {
 void PhotonEmission::addMusicCell(
     const fluidCell_3D_new &fluidCellptr, double tau_local, double x_local,
     double volume, double rapidity_shift) {
-    const double temp_local = fluidCellptr.temperature;
-    if (!acceptsMusicTemperature(temp_local)) return;
-    if (music_volume.empty()) prepareMusicCells();
-
-    music_volume[0] = volume;
-    const double muB_local = turn_on_muB_ * fluidCellptr.muB;
-    double p_lab_local[4];
-    double flow_u_mu_low[4];
+    if (!acceptsMusicTemperature(fluidCellptr.temperature)) return;
     double ux = fluidCellptr.ux;
     double uy = fluidCellptr.uy;
     double uz = fluidCellptr.uz;
@@ -659,6 +652,77 @@ void PhotonEmission::addMusicCell(
             pi_tz[j][i] = pi_tz[i][j];
         }
     }
+    accumulateMusicCell(
+        fluidCellptr, ux, uy, uz, pi_tz, tau_local, x_local, volume,
+        rapidity_shift);
+}
+
+void PhotonEmission::addMusicCell(
+    const fluidCell_3D_new &fluidCellptr, const std::array<double, 10> &pi,
+    double tau_local, double x_local, double volume, double rapidity_shift) {
+    if (!acceptsMusicTemperature(fluidCellptr.temperature)) return;
+    if (turn_off_transverse_flow == 1) {
+        // The flow changes, so go through the rest frame of the input flow.
+        const double ux = fluidCellptr.ux;
+        const double uy = fluidCellptr.uy;
+        const double uz = fluidCellptr.uz;
+        const double ut = sqrt(1. + ux * ux + uy * uy + uz * uz);
+        const double toRest[4][4] = {
+            {ut, -ux, -uy, -uz},
+            {-ux, 1. + ux * ux / (ut + 1.), ux * uy / (ut + 1.),
+             ux * uz / (ut + 1.)},
+            {-uy, ux * uy / (ut + 1.), 1. + uy * uy / (ut + 1.),
+             uy * uz / (ut + 1.)},
+            {-uz, ux * uz / (ut + 1.), uy * uz / (ut + 1.),
+             1. + uz * uz / (ut + 1.)}};
+        const double pi_tz[4][4] = {
+            {pi[0], pi[1], pi[2], pi[3]},
+            {pi[1], pi[4], pi[5], pi[6]},
+            {pi[2], pi[5], pi[7], pi[8]},
+            {pi[3], pi[6], pi[8], pi[9]}};
+        double pi_LRF[4][4];
+        for (int i = 1; i < 4; i++) {
+            for (int j = i; j < 4; j++) {
+                pi_LRF[i][j] = 0.;
+                for (int a = 0; a < 4; a++) {
+                    for (int b = 0; b < 4; b++) {
+                        pi_LRF[i][j] +=
+                            toRest[i][a] * pi_tz[a][b] * toRest[b][j];
+                    }
+                }
+            }
+        }
+        fluidCell_3D_new restCell = fluidCellptr;
+        restCell.pi11 = pi_LRF[1][1];
+        restCell.pi12 = pi_LRF[1][2];
+        restCell.pi13 = pi_LRF[1][3];
+        restCell.pi22 = pi_LRF[2][2];
+        restCell.pi23 = pi_LRF[2][3];
+        addMusicCell(restCell, tau_local, x_local, volume, rapidity_shift);
+        return;
+    }
+    const double pi_tz[4][4] = {
+        {pi[0], pi[1], pi[2], pi[3]},
+        {pi[1], pi[4], pi[5], pi[6]},
+        {pi[2], pi[5], pi[7], pi[8]},
+        {pi[3], pi[6], pi[8], pi[9]}};
+    accumulateMusicCell(
+        fluidCellptr, fluidCellptr.ux, fluidCellptr.uy, fluidCellptr.uz, pi_tz,
+        tau_local, x_local, volume, rapidity_shift);
+}
+
+void PhotonEmission::accumulateMusicCell(
+    const fluidCell_3D_new &fluidCellptr, double ux, double uy, double uz,
+    const double (&pi_tz)[4][4], double tau_local, double x_local,
+    double volume, double rapidity_shift) {
+    const double temp_local = fluidCellptr.temperature;
+    if (music_volume.empty()) prepareMusicCells();
+
+    music_volume[0] = volume;
+    const double muB_local = turn_on_muB_ * fluidCellptr.muB;
+    double p_lab_local[4];
+    double flow_u_mu_low[4];
+    const double ut = sqrt(1. + ux * ux + uy * uy + uz * uz);
 
     const double bulk_input = include_viscosity ? fluidCellptr.bulkPi : 0.;
     if (temp_local > T_sw_low) {
