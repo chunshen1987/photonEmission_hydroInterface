@@ -396,9 +396,10 @@ int ThermalPhoton::DifferentialSpectra::bin(
 
 void ThermalPhoton::accumulateCell(
     vector<double> &energy, vector<double> &shear, vector<double> &bulk,
-    double temperature, double muB, const vector<double> &volume,
-    double fraction, double tau, double x, CellRateBuffer &rates, int slot) {
-    if (energy.size() != volume.size() * nrapidity * nphi * np) {
+    double temperature, double muB, const RapidityPairs &pairs, double fraction,
+    double tau, double x, CellRateBuffer &rates, int slot) {
+    const auto block = static_cast<std::size_t>(nphi) * np;
+    if (energy.size() != pairs.size() * block) {
         throw std::invalid_argument(
             "Photon rate grid and cell volumes disagree.");
     }
@@ -420,15 +421,19 @@ void ThermalPhoton::accumulateCell(
     Moments &destination = use_diagnostics ? tally.cell_spectra : tally.spectra;
     if (use_diagnostics) tally.cell_spectra.clear();
 
-    const auto eta_stride = static_cast<std::size_t>(nrapidity) * nphi * np;
-    std::size_t momentum = 0;
-    for (int iy = 0; iy < nrapidity; ++iy) {
+    // Sum each run of pairs in the same momentum rapidity bin before the
+    // Fourier projection.
+    std::size_t first = 0;
+    while (first < pairs.size()) {
+        const int iy = pairs.bin[first];
+        std::size_t last = first + 1;
+        while (last < pairs.size() && pairs.bin[last] == iy) ++last;
         for (int j = 0; j < nphi; ++j) {
-            for (int ip = 0; ip < np; ++ip, ++momentum) {
+            for (int ip = 0; ip < np; ++ip) {
                 std::array<double, ComponentCount> yields {};
-                std::size_t point = momentum;
-                for (const double eta_volume : volume) {
-                    const double weight = fraction * eta_volume;
+                for (std::size_t s = first; s < last; ++s) {
+                    const std::size_t point = s * block + j * np + ip;
+                    const double weight = fraction * pairs.weight[s];
                     const double eq = equilibrium_rate[point];
                     const double vis = shear_rate[point];
                     const double bulk_vis = bulk_rate[point];
@@ -442,11 +447,11 @@ void ThermalPhoton::accumulateCell(
                         weight * restricted_total_rate(eq, vis, bulk_vis);
                     yields[RestrictedShear] += weight * (eq + scale * vis);
                     yields[RestrictedBulk] += weight * (eq + scale * bulk_vis);
-                    point += eta_stride;
                 }
                 azimuth.add(destination, iy * np + ip, j, yields);
             }
         }
+        first = last;
     }
 
     if (use_diagnostics) {

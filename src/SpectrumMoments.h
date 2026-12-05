@@ -13,6 +13,29 @@
 // The driver reuses these buffers across channels for one cell's rate grid.
 using CellRateBuffer = std::array<std::vector<double>, 3>;
 
+// The (momentum rapidity, spacetime rapidity) pairs that one cell emits
+// into. Pair s fills block s of the cell's rate grid and adds weight[s]
+// times its rates to momentum rapidity bin bin[s]. node[s] is the index of
+// the spacetime rapidity node. Pairs that the rapidity cut removes are left
+// out, so their rates are never computed.
+struct RapidityPairs {
+    std::vector<int> bin;
+    std::vector<int> node;
+    std::vector<double> weight;
+
+    void clear() {
+        bin.clear();
+        node.clear();
+        weight.clear();
+    }
+    void add(int rapidity_bin, int eta_node, double volume) {
+        bin.push_back(rapidity_bin);
+        node.push_back(eta_node);
+        weight.push_back(volume);
+    }
+    std::size_t size() const { return bin.size(); }
+};
+
 struct FourierMoment {
     double cosine = 0.;
     double sine = 0.;

@@ -71,6 +71,7 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
         throw std::invalid_argument(
             "dilepton_rate_order must be 0 (LO) or 1 (NLO).");
     }
+    delta_y_max_ = paraRdr->getVal("delta_y_max", 0.);
 
     set_hydroGridinfo();
     print_hydroGridinfo();
@@ -97,18 +98,17 @@ PhotonEmission::PhotonEmission(std::shared_ptr<ParameterReader> paraRdr_in) {
 }
 
 void PhotonEmission::resizeWorkspace(
-    CellWorkspace &workspace, int eta_count) const {
-    const auto photon_length =
-        static_cast<std::size_t>(eta_count) * nrapidity * np * nphi;
-    const auto dilepton_length = static_cast<std::size_t>(eta_count)
-                                 * dilepton_nRapidity_ * np * nphi * nMInv_;
-    workspace.eta_count = eta_count;
-    workspace.energy.assign(photon_length, 0.);
-    workspace.shear.assign(photon_length, 0.);
-    workspace.hadron_bulk.assign(photon_length, 0.);
-    workspace.qgp_bulk.assign(photon_length, 0.);
-    workspace.dilepton_energy.assign(dilepton_length, 0.);
-    workspace.volume.assign(eta_count, 0.);
+    CellWorkspace &workspace, std::size_t photon_pairs,
+    std::size_t dilepton_pairs) const {
+    // The rate routines work on whole buffers, so size them exactly. The
+    // capacity is kept between cells.
+    const auto photon_length = photon_pairs * np * nphi;
+    const auto dilepton_length = dilepton_pairs * np * nphi * nMInv_;
+    workspace.energy.resize(photon_length);
+    workspace.shear.resize(photon_length);
+    workspace.hadron_bulk.resize(photon_length);
+    workspace.qgp_bulk.resize(photon_length);
+    workspace.dilepton_energy.resize(dilepton_length);
 }
 
 int PhotonEmission::threadSlot() const {
@@ -201,6 +201,12 @@ void PhotonEmission::print_hydroGridinfo() {
     if (dilepton_enabled_) {
         cout << (dilepton_rate_order_ == 0 ? "LO" : "NLO") << " QGP rate, "
              << "n_M = " << nMInv_ << endl;
+    } else {
+        cout << "off" << endl;
+    }
+    cout << "Rapidity cut |y - Y_cell|: ";
+    if (delta_y_max_ > 0.) {
+        cout << "<= " << delta_y_max_ << endl;
     } else {
         cout << "off" << endl;
     }
@@ -345,10 +351,13 @@ void PhotonEmission::calPhotonemission(
         }
     }
     const int eta_count = static_cast<int>(eta.size());
-    for (auto &workspace : workspaces_) resizeWorkspace(workspace, eta_count);
 
     double tau_local = 1.;
-    std::vector<double> volume(eta_count, 0);
+    // The flow has no longitudinal component in the frame of each node, so
+    // the flow rapidity of a cell is its spacetime rapidity eta. The pairs
+    // are the same for all cells of a frame. Photon pairs are ordered by
+    // momentum rapidity and dilepton pairs by eta, as the sums expect.
+    RapidityPairs photon_pairs, dilepton_pairs;
 
     // main loop begins ...
     // loop over time frame
@@ -374,9 +383,24 @@ void PhotonEmission::calPhotonemission(
         // volume element: tau*dtau*dx*dy*deta
         // (the eta weights include the symmetry factor where applicable)
         const double volume_base = tau_local * gridDx * gridDy * gridDtau;
-        for (int k = 0; k < eta_count; k++) {
-            volume[k] = volume_base * eta_weight[k];
+        photon_pairs.clear();
+        for (int k = 0; k < nrapidity; k++) {
+            for (int jj = 0; jj < eta_count; jj++) {
+                if (keepsRapidityPair(y_q[k], eta[jj])) {
+                    photon_pairs.add(k, jj, volume_base * eta_weight[jj]);
+                }
+            }
         }
+        dilepton_pairs.clear();
+        for (int jj = 0; jj < eta_count; jj++) {
+            for (int k = 0; k < dilepton_nRapidity_; k++) {
+                if (keepsRapidityPair(dilepton_y[k], eta[jj])) {
+                    dilepton_pairs.add(k, jj, volume_base * eta_weight[jj]);
+                }
+            }
+        }
+        const bool frame_emits =
+            photon_pairs.size() > 0 || dilepton_pairs.size() > 0;
 
         // Loop over the transverse plane. Each thread uses its own scratch
         // and accumulators; neighboring cells go to different threads to
@@ -400,7 +424,7 @@ void PhotonEmission::calPhotonemission(
             }
             const double temp_local = cell.temperature;
 
-            if (temp_local < T_dec || temp_local > T_cuthigh
+            if (!frame_emits || temp_local < T_dec || temp_local > T_cuthigh
                 || temp_local < T_cutlow) {
                 // fluid cell is out of interest
                 continue;
@@ -408,6 +432,8 @@ void PhotonEmission::calPhotonemission(
 
             const int slot = threadSlot();
             CellWorkspace &workspace = workspaces_[slot];
+            resizeWorkspace(
+                workspace, photon_pairs.size(), dilepton_pairs.size());
 
             const double e_local = cell.ed;
             const double p_local = cell.pressure;
@@ -455,85 +481,79 @@ void PhotonEmission::calPhotonemission(
             int idx_Tb = 0;
             int idx_Tb_dilepton = 0;
             double prefactor_pimunu = 1. / (2. * (e_local + p_local));
-            for (int jj = 0; jj < eta_count; jj++) {
-                double eta_local = eta[jj];
+            // photon momentum loops
+            for (std::size_t s = 0; s < photon_pairs.size(); s++) {
+                const int k = photon_pairs.bin[s];
+                const double eta_local = eta[photon_pairs.node[s]];
+                double cosh_y = cosh(y_q[k] - eta_local);
+                double sinh_y = sinh(y_q[k] - eta_local);
+                for (int m = 0; m < nphi; m++) {
+                    for (int l = 0; l < np; l++) {
+                        p_lab_local[0] = p_q[l] * cosh_y;
+                        p_lab_local[1] = p_q[l] * cos_phiq[m];
+                        p_lab_local[2] = p_q[l] * sin_phiq[m];
+                        p_lab_local[3] = p_q[l] * sinh_y;
+                        p_lab_lowmu[0] = p_lab_local[0];
 
-                // photon momentum loops
-                for (int k = 0; k < nrapidity; k++) {
-                    double cosh_y = cosh(y_q[k] - eta_local);
-                    double sinh_y = sinh(y_q[k] - eta_local);
-                    for (int m = 0; m < nphi; m++) {
-                        for (int l = 0; l < np; l++) {
-                            p_lab_local[0] = p_q[l] * cosh_y;
-                            p_lab_local[1] = p_q[l] * cos_phiq[m];
-                            p_lab_local[2] = p_q[l] * sin_phiq[m];
-                            p_lab_local[3] = p_q[l] * sinh_y;
-                            p_lab_lowmu[0] = p_lab_local[0];
+                        for (int local_i = 1; local_i < 4; local_i++)
+                            p_lab_lowmu[local_i] = -p_lab_local[local_i];
 
-                            for (int local_i = 1; local_i < 4; local_i++)
-                                p_lab_lowmu[local_i] = -p_lab_local[local_i];
+                        double Eq_localrest_temp = 0.0e0;
+                        double pi_photon = 0.0e0;
+                        for (int local_i = 0; local_i < 4; local_i++)
+                            Eq_localrest_temp +=
+                                (flow_u_mu_low[local_i] * p_lab_local[local_i]);
 
-                            double Eq_localrest_temp = 0.0e0;
-                            double pi_photon = 0.0e0;
-                            for (int local_i = 0; local_i < 4; local_i++)
-                                Eq_localrest_temp +=
-                                    (flow_u_mu_low[local_i]
-                                     * p_lab_local[local_i]);
-
-                            for (int local_i = 0; local_i < 4; local_i++) {
-                                for (int local_j = 0; local_j < 4; local_j++) {
-                                    pi_photon +=
-                                        (pi_tensor_lab[local_i][local_j]
-                                         * p_lab_lowmu[local_i]
-                                         * p_lab_lowmu[local_j]);
-                                }
+                        for (int local_i = 0; local_i < 4; local_i++) {
+                            for (int local_j = 0; local_j < 4; local_j++) {
+                                pi_photon +=
+                                    (pi_tensor_lab[local_i][local_j]
+                                     * p_lab_lowmu[local_i]
+                                     * p_lab_lowmu[local_j]);
                             }
-
-                            workspace.energy[idx_Tb] = Eq_localrest_temp;
-                            workspace.shear[idx_Tb] =
-                                pi_photon * prefactor_pimunu;
-                            idx_Tb++;
                         }
+
+                        workspace.energy[idx_Tb] = Eq_localrest_temp;
+                        workspace.shear[idx_Tb] = pi_photon * prefactor_pimunu;
+                        idx_Tb++;
                     }
                 }
             }
 
-            for (int jj = 0; jj < eta_count; jj++) {
-                double eta_local = eta[jj];
-
-                // dilepton momentum loops
+            // dilepton momentum loops
+            for (std::size_t s = 0; s < dilepton_pairs.size(); s++) {
+                const int k = dilepton_pairs.bin[s];
+                const double eta_local = eta[dilepton_pairs.node[s]];
                 for (int im = 0; im < nMInv_; im++) {
-                    for (int k = 0; k < dilepton_nRapidity_; k++) {
-                        double cosh_y = cosh(dilepton_y[k] - eta_local);
-                        double sinh_y = sinh(dilepton_y[k] - eta_local);
-                        for (int m = 0; m < nphi; m++) {
-                            for (int l = 0; l < np; l++) {
-                                double mT =
-                                    sqrt(p_q[l] * p_q[l] + MInv[im] * MInv[im]);
-                                p_lab_local[0] = mT * cosh_y;
-                                p_lab_local[1] = p_q[l] * cos_phiq[m];
-                                p_lab_local[2] = p_q[l] * sin_phiq[m];
-                                p_lab_local[3] = mT * sinh_y;
+                    double cosh_y = cosh(dilepton_y[k] - eta_local);
+                    double sinh_y = sinh(dilepton_y[k] - eta_local);
+                    for (int m = 0; m < nphi; m++) {
+                        for (int l = 0; l < np; l++) {
+                            double mT =
+                                sqrt(p_q[l] * p_q[l] + MInv[im] * MInv[im]);
+                            p_lab_local[0] = mT * cosh_y;
+                            p_lab_local[1] = p_q[l] * cos_phiq[m];
+                            p_lab_local[2] = p_q[l] * sin_phiq[m];
+                            p_lab_local[3] = mT * sinh_y;
 
-                                double Eq_localrest_temp = 0.0e0;
-                                for (int local_i = 0; local_i < 4; local_i++) {
-                                    Eq_localrest_temp +=
-                                        (flow_u_mu_low[local_i]
-                                         * p_lab_local[local_i]);
-                                }
-
-                                workspace.dilepton_energy[idx_Tb_dilepton] =
-                                    Eq_localrest_temp;
-                                idx_Tb_dilepton++;
+                            double Eq_localrest_temp = 0.0e0;
+                            for (int local_i = 0; local_i < 4; local_i++) {
+                                Eq_localrest_temp +=
+                                    (flow_u_mu_low[local_i]
+                                     * p_lab_local[local_i]);
                             }
+
+                            workspace.dilepton_energy[idx_Tb_dilepton] =
+                                Eq_localrest_temp;
+                            idx_Tb_dilepton++;
                         }
                     }
                 }
             }
 
             accumulateCell(
-                temp_local, muB_local, tau_local, x_local, volume, workspace,
-                slot);
+                temp_local, muB_local, tau_local, x_local, photon_pairs,
+                dilepton_pairs, workspace, slot);
         }
         cout << "frame " << frameId << " : ";
         cout << " tau = " << setw(4) << setprecision(3) << tau_local
@@ -747,9 +767,28 @@ void PhotonEmission::accumulateMusicCell(
     const double temp_local = fluidCellptr.temperature;
     const int slot = threadSlot();
     CellWorkspace &workspace = workspaces_[slot];
-    if (workspace.eta_count != 1) resizeWorkspace(workspace, 1);
 
-    workspace.volume[0] = volume;
+    // Longitudinal flow rapidity of the cell in the frame of the momentum
+    // rapidities.
+    const double cell_rapidity =
+        rapidity_shift + std::asinh(uz / std::sqrt(1. + ux * ux + uy * uy));
+    RapidityPairs &photon_pairs = workspace.photon_pairs;
+    RapidityPairs &dilepton_pairs = workspace.dilepton_pairs;
+    photon_pairs.clear();
+    for (int k = 0; k < nrapidity; k++) {
+        if (keepsRapidityPair(music_y[k], cell_rapidity)) {
+            photon_pairs.add(k, 0, volume);
+        }
+    }
+    dilepton_pairs.clear();
+    for (int k = 0; k < dilepton_nRapidity_; k++) {
+        if (keepsRapidityPair(music_dilepton_y[k], cell_rapidity)) {
+            dilepton_pairs.add(k, 0, volume);
+        }
+    }
+    if (photon_pairs.size() == 0 && dilepton_pairs.size() == 0) return;
+    resizeWorkspace(workspace, photon_pairs.size(), dilepton_pairs.size());
+
     const double muB_local = turn_on_muB_ * fluidCellptr.muB;
     double p_lab_local[4];
     double flow_u_mu_low[4];
@@ -779,7 +818,8 @@ void PhotonEmission::accumulateMusicCell(
 
     // photon momentum loops
     int idx_Tb = 0;
-    for (int k = 0; k < nrapidity; k++) {
+    for (std::size_t s = 0; s < photon_pairs.size(); s++) {
+        const int k = photon_pairs.bin[s];
         double cosh_y = cosh(music_y[k] - rapidity_shift);
         double sinh_y = sinh(music_y[k] - rapidity_shift);
         for (int m = 0; m < nphi; m++) {
@@ -817,8 +857,9 @@ void PhotonEmission::accumulateMusicCell(
 
     // Dilepton momentum loops
     int idx_Tb_dilepton = 0;
-    for (int im = 0; im < nMInv_; im++) {
-        for (int k = 0; k < dilepton_nRapidity_; k++) {
+    for (std::size_t s = 0; s < dilepton_pairs.size(); s++) {
+        const int k = dilepton_pairs.bin[s];
+        for (int im = 0; im < nMInv_; im++) {
             double cosh_y = cosh(music_dilepton_y[k] - rapidity_shift);
             double sinh_y = sinh(music_dilepton_y[k] - rapidity_shift);
             for (int m = 0; m < nphi; m++) {
@@ -846,44 +887,47 @@ void PhotonEmission::accumulateMusicCell(
     }
 
     accumulateCell(
-        temp_local, muB_local, tau_local, x_local, workspace.volume, workspace,
-        slot);
+        temp_local, muB_local, tau_local, x_local, photon_pairs, dilepton_pairs,
+        workspace, slot);
 }
 
 void PhotonEmission::accumulateCell(
     double temperature, double muB, double tau, double x,
-    const std::vector<double> &volume, CellWorkspace &workspace, int slot) {
+    const RapidityPairs &photon_pairs, const RapidityPairs &dilepton_pairs,
+    CellWorkspace &workspace, int slot) {
     double qgp_fraction = 0.;
     if (temperature > T_sw_high) {
         qgp_fraction = 1.;
     } else if (temperature > T_sw_low) {
         qgp_fraction = (temperature - T_sw_low) / (T_sw_high - T_sw_low);
     }
+    const bool photons = photon_pairs.size() > 0;
     if (qgp_fraction > 0.) {
         for (auto *channel : qgp_channels) {
+            if (!photons) break;
             channel->accumulateCell(
                 workspace.energy, workspace.shear, workspace.qgp_bulk,
-                temperature, muB, volume, qgp_fraction, tau, x, workspace.rates,
-                slot);
+                temperature, muB, photon_pairs, qgp_fraction, tau, x,
+                workspace.rates, slot);
         }
-        if (dilepton_) {
+        if (dilepton_ && dilepton_pairs.size() > 0) {
             dilepton_->accumulateCell(
-                workspace.dilepton_energy, temperature, muB, volume,
+                workspace.dilepton_energy, temperature, muB, dilepton_pairs,
                 qgp_fraction, workspace.rates, slot);
         }
     }
     const double hadron_fraction = 1. - qgp_fraction;
-    if (hadron_fraction > 0.) {
+    if (hadron_fraction > 0. && photons) {
         for (auto *channel : hadron_channels) {
             channel->accumulateCell(
                 workspace.energy, workspace.shear, workspace.hadron_bulk,
-                temperature, muB, volume, hadron_fraction, tau, x,
+                temperature, muB, photon_pairs, hadron_fraction, tau, x,
                 workspace.rates, slot);
         }
         for (auto *channel : individual_hadrons) {
             channel->accumulateCell(
                 workspace.energy, workspace.shear, workspace.hadron_bulk,
-                temperature, muB, volume, hadron_fraction, tau, x,
+                temperature, muB, photon_pairs, hadron_fraction, tau, x,
                 workspace.rates, slot);
         }
     }

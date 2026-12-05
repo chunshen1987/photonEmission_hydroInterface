@@ -123,7 +123,8 @@ void ThermalDilepton::getEmissionRate(
     vector<double> &Eq, const double T, const double muB,
     vector<double> &eqrate_ptr, vector<double> &eqrateT_ptr,
     vector<double> &eqrateL_ptr) {
-    int npoints = np * nphi * nrapidity;
+    // Each rapidity pair holds a block of [mass][phi][pT] points.
+    int npoints = np * nphi;
     if (!bRateTable_) {
         for (unsigned int i = 0; i < Eq.size(); i++) {
             int iM = static_cast<int>(i / npoints) % nMInv_;
@@ -153,9 +154,11 @@ void ThermalDilepton::getEmissionRate(
 
 void ThermalDilepton::accumulateCell(
     vector<double> &energy, double temperature, double muB,
-    const vector<double> &volume, double fraction, CellRateBuffer &rates,
+    const RapidityPairs &pairs, double fraction, CellRateBuffer &rates,
     int slot) {
-    if (energy.size() != volume.size() * nMInv_ * nrapidity * nphi * np) {
+    const auto mass_stride = static_cast<std::size_t>(nphi) * np;
+    const auto block = mass_stride * nMInv_;
+    if (energy.size() != pairs.size() * block) {
         throw std::invalid_argument(
             "Dilepton rate grid and cell volumes disagree.");
     }
@@ -170,24 +173,18 @@ void ThermalDilepton::accumulateCell(
         energy, temperature, muB, total_rate, transverse_rate,
         longitudinal_rate);
 
-    const auto rapidity_stride = static_cast<std::size_t>(nphi) * np;
-    const auto mass_stride = rapidity_stride * nrapidity;
-    const auto eta_stride = mass_stride * nMInv_;
+    // The rapidity bins are integrated, so every pair adds to the same bin.
     for (int im = 0; im < nMInv_; ++im) {
         for (int j = 0; j < nphi; ++j) {
             for (int ip = 0; ip < np; ++ip) {
                 std::array<double, PolarizationCount> yields {};
-                std::size_t point = im * mass_stride + j * np + ip;
-                for (const double eta_volume : volume) {
-                    const double weight = fraction * eta_volume * dy;
-                    for (int iy = 0; iy < nrapidity; ++iy) {
-                        const auto index = point + iy * rapidity_stride;
-                        yields[Unpolarized] += weight * total_rate[index];
-                        yields[Transverse] += weight * transverse_rate[index];
-                        yields[Longitudinal] +=
-                            weight * longitudinal_rate[index];
-                    }
-                    point += eta_stride;
+                const std::size_t point = im * mass_stride + j * np + ip;
+                for (std::size_t s = 0; s < pairs.size(); ++s) {
+                    const double weight = fraction * pairs.weight[s] * dy;
+                    const auto index = point + s * block;
+                    yields[Unpolarized] += weight * total_rate[index];
+                    yields[Transverse] += weight * transverse_rate[index];
+                    yields[Longitudinal] += weight * longitudinal_rate[index];
                 }
                 azimuth.add(spectra_[slot], im * np + ip, j, yields);
             }

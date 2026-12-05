@@ -102,8 +102,8 @@ class ThermalDilepton {
         std::vector<double> &eqrateL_ptr);
     void accumulateCell(
         std::vector<double> &energy, double temperature, double muB,
-        const std::vector<double> &volume, double fraction,
-        CellRateBuffer &rates, int slot = 0);
+        const RapidityPairs &pairs, double fraction, CellRateBuffer &rates,
+        int slot = 0);
     // Give each of n threads its own accumulator. Call before accumulating.
     void setThreadCount(int n);
     // Add slots 1, 2, ... into slot 0 in that order and clear them.

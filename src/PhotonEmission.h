@@ -41,23 +41,36 @@ class PhotonEmission {
     bool dilepton_enabled_;
     int dilepton_rate_order_;  // 0: LO, 1: NLO
 
-    // Scratch for one cell: local-rest-frame energies, shear and bulk inputs
-    // on the momentum grid for each spacetime rapidity node, and the rates.
+    // Largest |y - Y| evaluated between a photon or dilepton momentum
+    // rapidity y and the longitudinal flow rapidity Y of a cell; the rates
+    // fall off exponentially in it. Nonpositive values evaluate every pair.
+    double delta_y_max_;
+    bool keepsRapidityPair(double y, double cell_rapidity) const {
+        return delta_y_max_ <= 0.
+               || std::abs(y - cell_rapidity) <= delta_y_max_;
+    }
+
+    // Scratch for one cell: the rapidity pairs it emits into, the
+    // local-rest-frame energies and shear and bulk inputs on the momentum
+    // grid of each pair, and the rates.
     struct CellWorkspace {
-        int eta_count = 0;
+        RapidityPairs photon_pairs;
+        RapidityPairs dilepton_pairs;
         std::vector<double> energy;
         std::vector<double> shear;
         std::vector<double> hadron_bulk;
         std::vector<double> qgp_bulk;
         std::vector<double> dilepton_energy;
-        std::vector<double> volume;
         CellRateBuffer rates;
     };
     // One workspace per OpenMP thread. Each thread also accumulates into
     // its own slot of every channel; mergeThreadResults() sums the slots.
     int thread_count_;
     std::vector<CellWorkspace> workspaces_;
-    void resizeWorkspace(CellWorkspace &workspace, int eta_count) const;
+    // Size the per-pair buffers for the given numbers of pairs.
+    void resizeWorkspace(
+        CellWorkspace &workspace, std::size_t photon_pairs,
+        std::size_t dilepton_pairs) const;
     int threadSlot() const;
     void mergeThreadResults();
 
@@ -65,7 +78,8 @@ class PhotonEmission {
         individual_hadrons;
     void accumulateCell(
         double temperature, double muB, double tau, double x,
-        const std::vector<double> &volume, CellWorkspace &workspace, int slot);
+        const RapidityPairs &photon_pairs, const RapidityPairs &dilepton_pairs,
+        CellWorkspace &workspace, int slot);
 
     // Momentum grids for the MUSIC cell integrator, shared by all threads.
     std::vector<double> music_pt, music_y, music_dilepton_y, music_mass;
@@ -115,6 +129,9 @@ class PhotonEmission {
     // Milne tau factor and any spacetime rapidity quadrature weight.
     // Momentum rapidities are evaluated in the Cartesian frame of the cell
     // as y - rapidity_shift. Supply zero when the cell is in the lab frame.
+    // With delta_y_max > 0, only momentum rapidities within delta_y_max of
+    // the cell's flow rapidity rapidity_shift + asinh(u^z / u_perp) are
+    // evaluated, where u_perp = sqrt(1 + u_x^2 + u_y^2).
     // The cell's pi11 ... pi23 give the shear stress in the fluid rest frame.
     // Cells may be added concurrently from the threads of one OpenMP
     // parallel region of at most as many threads as omp_get_max_threads()

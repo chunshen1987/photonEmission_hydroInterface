@@ -171,8 +171,8 @@ class ThermalPhoton {
     void accumulateCell(
         std::vector<double> &energy, std::vector<double> &shear,
         std::vector<double> &bulk, double temperature, double muB,
-        const std::vector<double> &volume, double fraction, double tau,
-        double x, CellRateBuffer &rates, int slot = 0);
+        const RapidityPairs &pairs, double fraction, double tau, double x,
+        CellRateBuffer &rates, int slot = 0);
     void outputPhoton_SpvnpT_shell(const std::string &path) const;
     void outputTotalSpectrum(
         const std::string &path, const Moments &total) const;

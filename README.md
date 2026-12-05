@@ -35,6 +35,9 @@ skips the boost from the rest frame. The tensor must be transverse to
 the flow and traceless. For a cell expressed in
 a frame boosted along the beam relative to the lab, pass its frame
 rapidity as the fifth argument so the rate uses `y - rapidity_shift`.
+With `delta_y_max > 0`, the cell only emits at momentum rapidities within
+`delta_y_max` of its longitudinal flow rapidity
+`rapidity_shift + asinh(u^z / sqrt(1 + u_x^2 + u_y^2))`.
 
 The integrator applies the configured temperature cuts. A caller can
 also check `acceptsMusicTemperature(T)` before preparing the full cell.
