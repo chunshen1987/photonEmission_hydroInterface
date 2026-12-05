@@ -8,8 +8,10 @@ The interface between hydrodynamic evolution and thermal photon emission
 Link against the CMake `hydro_photonEmission` library and construct one
 `PhotonEmission` per event with a `ParameterReader` loaded from
 `parameters.dat`. Use `hydro_flag = 2` for MUSIC-format thermodynamic
-and flow fields. Stage `ph_rates/` and create `results/` in the working
-directory.
+and flow fields. Create `results/` in the working directory. The rate
+tables are read from `ph_rates/` in the working directory, or from the
+directory set with `paraRdr->setRatePath(path)` (ending with `/`) before
+the `PhotonEmission` is constructed.
 
 Call `addMusicCell(cell, tau, x, volume)` for each sample. The caller
 selects the time and spatial region and supplies the quadrature weight

@@ -42,7 +42,7 @@ ThermalDilepton::ThermalDilepton(
     nrapidity = 4;
     nMInv_ = paraRdr->getVal("nMInv");
     norder_ = paraRdr->getVal("norder");
-    rate_path_ = "ph_rates/";
+    rate_path_ = paraRdr->getRatePath();
 
     alphaS_ = paraRdr->getVal("alpha_s");
 

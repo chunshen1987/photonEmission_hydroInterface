@@ -30,7 +30,7 @@ Run from the repo root (all paths are relative to the working directory):
 
 - Parameters: `parameters.dat`, overridable via command-line `key=value`. `ParameterReader` lowercases names, so lookups are case-insensitive.
 - Hydro inputs are `results/evolution_all_xyeta.dat` for `hydro_flag=2` or `results/JetData.h5` for `hydro_flag=0`. Generate the MUSIC file with `output_evolution_data=2`.
-- Emission rate tables are read from `ph_rates/` (`rate_<channel>_{eqrate,viscous,bulkvis}.dat`; alternative table sets are zipped in `ph_rates/backups/`).
+- Emission rate tables are read from `ph_rates/` (a library caller can set another directory with `ParameterReader::setRatePath` before constructing `PhotonEmission`; `rate_<channel>_{eqrate,viscous,bulkvis}.dat`; alternative table sets are zipped in `ph_rates/backups/`).
 - Azimuth-integrated spectra and harmonics are written to `results/`, including
   `<channel>_{eq_,}{Spvn,Spvn_inte}.dat`. The `nphi` parameter sets the number
   of uniform (trapezoidal) azimuthal nodes over [0, 2π) and must be at least

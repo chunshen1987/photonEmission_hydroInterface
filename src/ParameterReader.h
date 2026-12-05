@@ -13,6 +13,7 @@ class ParameterReader {
   private:
     std::vector<std::string>* names;
     std::vector<double>* values;  // store all parameter names and values
+    std::string ratePath_ = "ph_rates/";  // directory of the rate tables
 
     // all substring after "symbol" in "str" will be removed
     std::string removeComments(std::string str, std::string commentSymbol);
@@ -48,6 +49,10 @@ class ParameterReader {
     // return the value for parameter with "name"
     double getVal(std::string name);
     double getVal(std::string name, double value);
+
+    // directory of the emission rate tables, ending with "/"
+    void setRatePath(const std::string& path) { ratePath_ = path; }
+    const std::string& getRatePath() const { return ratePath_; }
 
     // print out all parameters to the screen
     void echo();

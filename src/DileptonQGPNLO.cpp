@@ -28,7 +28,7 @@ void error_handler_nlo(
 DileptonQGPNLO::DileptonQGPNLO(
     std::shared_ptr<ParameterReader> paraRdr_in, std::string emissionProcess)
     : ThermalDilepton {paraRdr_in, emissionProcess} {
-    ratePath_ = "ph_rates/";
+    ratePath_ = paraRdr_in->getRatePath();
     readInEmissionTables(emissionProcess);
     prefac1_ = (2. / 3.) * pow(hbarC, -4.) * pow(alphaEM, 2.);
     prefac2_ = 3. * pow(M_PI, 3.);
