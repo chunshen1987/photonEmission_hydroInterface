@@ -27,7 +27,7 @@ class DileptonQGPNLO : public ThermalDilepton {
     void rho_OPE(
         double o, double k, double alpha, double mu, double &rT, double &rL);
 
-    int getIdx(double xval, std::vector<double> &xTable);
+    int getIdx(double xval, const std::vector<double> &xTable) const;
     void interp(
         const double alpha, const double muBOverT, const double MOverT,
         const double kOverT, double &resRhoT, double &resRhoL);
@@ -38,9 +38,47 @@ class DileptonQGPNLO : public ThermalDilepton {
     void getRateFromTable(
         const double E, const double k, const double MInv, const double alpha_s,
         const double muB, const double T, const double m_l, double &rateTot,
-        double &rateT, double &rateL);
+        double &rateT, double &rateL) override;
+
+  protected:
+    void getRatesFromTable(
+        const std::vector<double> &Eq, const double T, const double muB,
+        std::vector<double> &eqrate_ptr, std::vector<double> &eqrateT_ptr,
+        std::vector<double> &eqrateL_ptr) override;
 
   private:
+    // Linear interpolation along one table axis: the lower node, and the
+    // corner factors (1 - n) - fraction for n = 0, 1. Corners in [first, last)
+    // have a nonzero factor; the others add exactly zero and are skipped.
+    struct InterpAxis {
+        int node;
+        double factor[2];
+        int first, last;
+    };
+    InterpAxis makeAxis(double x, const std::vector<double> &table) const;
+    // The table abscissae approx_rho interpolates at for given alpha_s and M/T.
+    double alphaNode(double alphaS) const;
+    double massNode(double alphaS, double MoverT) const;
+    // The table rows along k/T at the nonzero (alpha_s, muB/T, M/T) corners,
+    // in the order of the full sum, with the product of their three factors.
+    struct CornerRows {
+        int count;
+        double factor[8];
+        const double *rowT[8];
+        const double *rowL[8];
+    };
+    CornerRows makeCornerRows(
+        const InterpAxis &alpha, const InterpAxis &mu,
+        const InterpAxis &mass) const;
+    void interpCorners(
+        const CornerRows &rows, const double kOverT, double &resRhoT,
+        double &resRhoL) const;
+    // approx_rho with the corner rows made by the caller from alphaNode,
+    // |muB/T| and massNode.
+    int approxRho(
+        double EoverT, double koverT, double MoverT, double alphaS,
+        double muBoverT, const CornerRows &rows, double &rT, double &rL);
+
     const double OOFP = 0.0795774715459476678844418816863;  // 1/(4*pi)
     const int Nc = 3;
 

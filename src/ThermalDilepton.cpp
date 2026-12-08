@@ -138,17 +138,25 @@ void ThermalDilepton::getEmissionRate(
         }
         NetBaryonCorrection(T, muB, Eq, eqrate_ptr);
     } else {
-        for (unsigned int i = 0; i < Eq.size(); i++) {
-            int iM = static_cast<int>(i / npoints) % nMInv_;
-            double MInv = MInv_[iM];
-            double k = sqrt(std::max(0., (Eq[i] - MInv) * (Eq[i] + MInv)));
-            double rateTot, rateT, rateL;
-            getRateFromTable(
-                Eq[i], k, MInv, alphaS_, muB, T, mlsq_, rateTot, rateT, rateL);
-            eqrate_ptr[i] = rateTot;
-            eqrateT_ptr[i] = rateT;
-            eqrateL_ptr[i] = rateL;
-        }
+        getRatesFromTable(Eq, T, muB, eqrate_ptr, eqrateT_ptr, eqrateL_ptr);
+    }
+}
+
+void ThermalDilepton::getRatesFromTable(
+    const vector<double> &Eq, const double T, const double muB,
+    vector<double> &eqrate_ptr, vector<double> &eqrateT_ptr,
+    vector<double> &eqrateL_ptr) {
+    const int npoints = np * nphi;
+    for (unsigned int i = 0; i < Eq.size(); i++) {
+        int iM = static_cast<int>(i / npoints) % nMInv_;
+        double MInv = MInv_[iM];
+        double k = sqrt(std::max(0., (Eq[i] - MInv) * (Eq[i] + MInv)));
+        double rateTot, rateT, rateL;
+        getRateFromTable(
+            Eq[i], k, MInv, alphaS_, muB, T, mlsq_, rateTot, rateT, rateL);
+        eqrate_ptr[i] = rateTot;
+        eqrateT_ptr[i] = rateT;
+        eqrateL_ptr[i] = rateL;
     }
 }
 

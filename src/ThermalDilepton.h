@@ -51,6 +51,21 @@ class ThermalDilepton {
     static bool rho_LO_small_k(
         double o, double k, double mu, double &rT, double &rL);
 
+    // Rates from the table for the points of one cell. Eq holds blocks of
+    // [mass][phi][pT] points, so the mass of point i is
+    // MInv_[(i / (np * nphi)) % nMInv_]. The default calls getRateFromTable
+    // for each point. A channel can override it to do the work that depends
+    // only on the cell or on the mass once.
+    virtual void getRatesFromTable(
+        const std::vector<double> &Eq, const double T, const double muB,
+        std::vector<double> &eqrate_ptr, std::vector<double> &eqrateT_ptr,
+        std::vector<double> &eqrateL_ptr);
+
+    const std::vector<double> &getMassGrid() const { return MInv_; }
+    int getPointsPerMass() const { return np * nphi; }
+    double getAlphaS() const { return alphaS_; }
+    double getLeptonMassSquared() const { return mlsq_; }
+
   public:
     ThermalDilepton(
         std::shared_ptr<ParameterReader> paraRdr_in,

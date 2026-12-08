@@ -3,6 +3,7 @@
 #include <gsl/gsl_errno.h>
 #include <gsl/gsl_sf_fermi_dirac.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -153,62 +154,91 @@ void DileptonQGPNLO::rho_OPE(
              + coeff * (o * o + k * k) / (OOFP * OOFP * 27. * K2 * K2));
 }
 
-int DileptonQGPNLO::getIdx(double xval, std::vector<double> &xTable) {
-    // binary search
-    if (xval > xTable[xTable.size() - 1]) return xTable.size() - 2;
-    if (xval < xTable[0]) return 0;
-    int iU = xTable.size() - 1;
-    int iL = 0;
-    int iM = (iU + iL) / 2;
-    while (iU - iL > 1) {
-        if (xval >= xTable[iM])
-            iL = iM;
-        else
-            iU = iM;
-        iM = (iU + iL) / 2;
+int DileptonQGPNLO::getIdx(
+    double xval, const std::vector<double> &xTable) const {
+    // The lower node of the interval holding xval in the increasing table,
+    // clamped to [0, size - 2]: one less than the number of nodes <= xval.
+    // The search has no data-dependent branches.
+    const double *first = xTable.data();
+    std::size_t len = xTable.size();
+    while (len > 1) {
+        const std::size_t half = len / 2;
+        first = first[half - 1] <= xval ? first + half : first;
+        len -= half;
     }
-    return iL;
+    const int below =
+        static_cast<int>(first - xTable.data()) + (*first <= xval ? 1 : 0);
+    const int last = static_cast<int>(xTable.size()) - 2;
+    if (below < 1) return 0;
+    return below - 1 > last ? last : below - 1;
 }
 
-void DileptonQGPNLO::interp(
-    const double alpha, const double muBOverT, const double MOverT,
-    const double kOverT, double &resRhoT, double &resRhoL) {
-    // The electromagnetic spectral function is even in muB.
-    const double muOverT = std::abs(muBOverT);
-    const int i = getIdx(alpha, alphaS_list);
-    const int j = getIdx(muOverT, muoverT_list);
-    const int k = getIdx(MOverT, MoverT_list);
-    const int l = getIdx(kOverT, koverT_list);
-
-    double a = (alpha - alphaS_list[i]) / (alphaS_list[i + 1] - alphaS_list[i]);
-    double b =
-        (muOverT - muoverT_list[j]) / (muoverT_list[j + 1] - muoverT_list[j]);
-    double c =
-        (MOverT - MoverT_list[k]) / (MoverT_list[k + 1] - MoverT_list[k]);
-    double d =
-        (kOverT - koverT_list[l]) / (koverT_list[l + 1] - koverT_list[l]);
-
+DileptonQGPNLO::InterpAxis DileptonQGPNLO::makeAxis(
+    double x, const std::vector<double> &table) const {
+    InterpAxis axis;
+    const int i = getIdx(x, table);
+    double fraction = (x - table[i]) / (table[i + 1] - table[i]);
     // avoid overflows
-    a = std::max(0., std::min(1., a));
-    b = std::max(0., std::min(1., b));
-    c = std::max(0., std::min(1., c));
-    d = std::max(0., std::min(1., d));
+    fraction = std::max(0., std::min(1., fraction));
+    axis.node = i;
+    axis.factor[0] = 1. - fraction;
+    axis.factor[1] = 0. - fraction;
+    axis.first = fraction == 1. ? 1 : 0;
+    axis.last = fraction == 0. ? 1 : 2;
+    return axis;
+}
 
+double DileptonQGPNLO::alphaNode(double alphaS) const {
+    // approx_rho blends with the LO rate below the alpha_s grid and then
+    // interpolates at its lowest node
+    const double al_min = alphaS_list[0];
+    return alphaS < al_min - 1e-5 ? al_min : alphaS;
+}
+
+double DileptonQGPNLO::massNode(double alphaS, double MoverT) const {
+    // below the alpha_s grid approx_rho interpolates at M/T itself; otherwise
+    // it uses the lowest node below the M/T grid (and the OPE above it)
+    const double al_min = alphaS_list[0];
+    const double M_min = MoverT_list[0];
+    if (alphaS < al_min - 1e-5) return MoverT;
+    return MoverT < M_min ? M_min : MoverT;
+}
+
+DileptonQGPNLO::CornerRows DileptonQGPNLO::makeCornerRows(
+    const InterpAxis &alpha, const InterpAxis &mu,
+    const InterpAxis &mass) const {
+    CornerRows rows;
+    rows.count = 0;
+    for (int ialpha = alpha.first; ialpha < alpha.last; ialpha++) {
+        for (int imu = mu.first; imu < mu.last; imu++) {
+            for (int im = mass.first; im < mass.last; im++) {
+                const int i = alpha.node + ialpha;
+                const int j = mu.node + imu;
+                const int l = mass.node + im;
+                rows.factor[rows.count] =
+                    alpha.factor[ialpha] * mu.factor[imu] * mass.factor[im];
+                rows.rowT[rows.count] = rateRhoT[i][j][l];
+                rows.rowL[rows.count] = rateRhoL[i][j][l];
+                rows.count++;
+            }
+        }
+    }
+    return rows;
+}
+
+void DileptonQGPNLO::interpCorners(
+    const CornerRows &rows, const double kOverT, double &resRhoT,
+    double &resRhoL) const {
+    const InterpAxis k = makeAxis(kOverT, koverT_list);
+    // The weights and the order of the nonzero terms are those of the full
+    // 16-corner sum, so skipping the zero-weight corners changes no bits.
     resRhoT = 0;
     resRhoL = 0;
-    for (int ialpha = 0; ialpha < 2; ialpha++) {
-        for (int imu = 0; imu < 2; imu++) {
-            for (int im = 0; im < 2; im++) {
-                for (int ik = 0; ik < 2; ik++) {
-                    double weight = std::abs(
-                        ((1 - ialpha) - a) * ((1 - imu) - b) * ((1 - im) - c)
-                        * ((1 - ik) - d));
-                    resRhoT +=
-                        weight * rateRhoT[i + ialpha][j + imu][k + im][l + ik];
-                    resRhoL +=
-                        weight * rateRhoL[i + ialpha][j + imu][k + im][l + ik];
-                }
-            }
+    for (int corner = 0; corner < rows.count; corner++) {
+        for (int ik = k.first; ik < k.last; ik++) {
+            double weight = std::abs(rows.factor[corner] * k.factor[ik]);
+            resRhoT += weight * rows.rowT[corner][k.node + ik];
+            resRhoL += weight * rows.rowL[corner][k.node + ik];
         }
     }
     if (kOverT < koverT_list.front()) {
@@ -219,6 +249,18 @@ void DileptonQGPNLO::interp(
         resRhoT = isotropic + ratio * ratio * (resRhoT - isotropic);
         resRhoL = isotropic + ratio * ratio * (resRhoL - isotropic);
     }
+}
+
+void DileptonQGPNLO::interp(
+    const double alpha, const double muBOverT, const double MOverT,
+    const double kOverT, double &resRhoT, double &resRhoL) {
+    // The electromagnetic spectral function is even in muB.
+    interpCorners(
+        makeCornerRows(
+            makeAxis(alpha, alphaS_list),
+            makeAxis(std::abs(muBOverT), muoverT_list),
+            makeAxis(MOverT, MoverT_list)),
+        kOverT, resRhoT, resRhoL);
 }
 
 void DileptonQGPNLO::readInEmissionTables(std::string emissionProcess) {
@@ -284,10 +326,23 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
     double koverT = input[1];
     double MoverT = input[2];
     double alphaS = input[3];
+    double muBoverT = input[4];
+    // The electromagnetic spectral function is even in muB.
+    return approxRho(
+        EoverT, koverT, MoverT, alphaS, muBoverT,
+        makeCornerRows(
+            makeAxis(alphaNode(alphaS), alphaS_list),
+            makeAxis(std::abs(muBoverT), muoverT_list),
+            makeAxis(massNode(alphaS, MoverT), MoverT_list)),
+        rT, rL);
+}
+
+int DileptonQGPNLO::approxRho(
+    double EoverT, double koverT, double MoverT, double alphaS, double muBoverT,
+    const CornerRows &rows, double &rT, double &rL) {
     // the rate table is tabulated in muB/T, while the analytic formulas
     // (rho_LO, rho_OPE, rhoV_AMY) take the quark chemical potential
     // mu_q/T = muB/(3T)
-    double muBoverT = input[4];
     double muoverT = muBoverT / 3.;
 
     double al_min = alphaS_list[0];
@@ -299,7 +354,7 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
         double LO_rT, LO_rL;
         rho_LO(EoverT, koverT, muoverT, LO_rT, LO_rL);
         double min_rT, min_rL;
-        interp(al_min, muBoverT, MoverT, koverT, min_rT, min_rL);
+        interpCorners(rows, koverT, min_rT, min_rL);
 
         double weight = alphaS / al_min;
         rT = weight * min_rT + (1. - weight) * LO_rT;
@@ -315,7 +370,7 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
         return 1;
     } else if (MoverT < M_min) {
         double min_rT, min_rL;
-        interp(alphaS, muBoverT, M_min, koverT, min_rT, min_rL);
+        interpCorners(rows, koverT, min_rT, min_rL);
 
         // AMY Eq. (1.10) is fitted from k/T = 0.2. Below the table's
         // mass range, use the time-like Born rate at small k and blend
@@ -340,7 +395,7 @@ int DileptonQGPNLO::approx_rho(double *input, double &rT, double &rL) {
         return 1;
     }
 
-    interp(alphaS, muBoverT, MoverT, koverT, rT, rL);
+    interpCorners(rows, koverT, rT, rL);
     return 0;
 }
 
@@ -384,4 +439,61 @@ void DileptonQGPNLO::getRateFromTable(
     rateL = prefac * rhoL_app;
 
     rateTot = 2. * rateT + rateL;
+}
+
+void DileptonQGPNLO::getRatesFromTable(
+    const vector<double> &Eq, const double T, const double muB,
+    vector<double> &eqrate_ptr, vector<double> &eqrateT_ptr,
+    vector<double> &eqrateL_ptr) {
+    // getRateFromTable for every point, with the table searches and factors
+    // that depend only on alpha_s, the cell or the mass done once
+    const vector<double> &masses = getMassGrid();
+    const std::size_t npoints = getPointsPerMass();
+    const double alpha_s = getAlphaS();
+    const double mlsq = getLeptonMassSquared();
+    const double muBoverT = muB / T;
+    const InterpAxis alphaAxis = makeAxis(alphaNode(alpha_s), alphaS_list);
+    // The electromagnetic spectral function is even in muB.
+    const InterpAxis muAxis = makeAxis(std::abs(muBoverT), muoverT_list);
+    for (std::size_t first = 0; first < Eq.size(); first += npoints) {
+        const std::size_t last = std::min(Eq.size(), first + npoints);
+        const double MInv = masses[(first / npoints) % masses.size()];
+        const double M2 = MInv * MInv;
+        if (M2 == 0. || M2 <= 4. * mlsq) {
+            // Below-threshold pairs do not contribute.
+            for (std::size_t i = first; i < last; i++) {
+                eqrate_ptr[i] = 0.;
+                eqrateT_ptr[i] = 0.;
+                eqrateL_ptr[i] = 0.;
+            }
+            continue;
+        }
+        const double prefactor = mllFactor(mlsq / M2) * prefac1_;
+        const double denominator = prefac2_ * M2;
+        const double MoverT = MInv / T;
+        const CornerRows rows = makeCornerRows(
+            alphaAxis, muAxis,
+            makeAxis(massNode(alpha_s, MoverT), MoverT_list));
+        for (std::size_t i = first; i < last; i++) {
+            const double E = Eq[i];
+            const double k = sqrt(std::max(0., (E - MInv) * (E + MInv)));
+            if (E < k) {
+                // Space-like pairs do not contribute.
+                eqrate_ptr[i] = 0.;
+                eqrateT_ptr[i] = 0.;
+                eqrateL_ptr[i] = 0.;
+                continue;
+            }
+            double rhoT_app, rhoL_app;
+            approxRho(
+                E / T, k / T, MoverT, alpha_s, muBoverT, rows, rhoT_app,
+                rhoL_app);
+            double prefac = prefactor * nB(E / T) * T * T / denominator;
+            const double rateT = prefac * rhoT_app;
+            const double rateL = prefac * rhoL_app;
+            eqrate_ptr[i] = 2. * rateT + rateL;
+            eqrateT_ptr[i] = rateT;
+            eqrateL_ptr[i] = rateL;
+        }
+    }
 }
