@@ -2,8 +2,8 @@
 
 The NLO QGP dilepton rate (`DileptonQGPNLO`) took about 96% of the emission
 time when MUSIC computed emission online with the default grids. This
-change makes the rate 2.3× faster per QGP cell. The rates are bit-identical
-to the previous code.
+change makes the rate 2.3× faster per QGP cell, and 4.2× with the
+follow-up below. The rates and spectra are bit-identical to the previous code.
 
 ## Where the time went
 
@@ -106,6 +106,68 @@ in its own directory.
 After the change, a QGP point costs about 21 ns. Most of that is the k/T
 interpolation, the branch logic in `approxRho`, the `exp` in `nB` and the
 Fourier accumulation.
+
+## Follow-up: k/T search, branch choice and accumulation
+
+A second profile split the remaining 262 µs of a QGP cell with
+dileptons (one thread, T = 0.3 GeV) as follows. Each part was measured by
+removing it from a scratch build.
+
+| Part | Time |
+| --- | ---: |
+| k/T interpolation (node search, fraction, corner sum) | about 167 µs |
+| Per-point branch logic, calls and prefactors | about 43 µs |
+| `exp` in the Bose factor `nB` | about 13 µs |
+| Outside the rate fill: dilepton accumulation (about 14 µs), photons (about 10 µs), rest-frame energies | about 39 µs |
+
+The following changes are all exact:
+
+* **Search hint for k/T.** Consecutive points of a mass block have nearby
+  k/T nodes. `makeAxisNear` walks from the previous node to the interval
+  with t[i] ≤ x < t[i + 1], clamped to [0, size − 2]. That is the node
+  `getIdx` returns, also at the table ends and for ±∞. NaN takes the
+  full search. The single-point entry points pass no hint and search the
+  whole table. Saves about 40 µs.
+* **Branch chosen per mass.** Whether `approx_rho` extrapolates depends
+  only on α_s and M/T. `interpolatesDirectly` evaluates the same
+  conditions once per mass. In the interior case the block loop calls
+  `interpCorners` directly, without the per-point `approxRho` call and its
+  setup. Saves about 40 µs.
+* **Accumulation by bin.** `AzimuthalQuadrature::addNodes` adds all
+  azimuthal nodes of one (mass, pT) bin while the bin's moments stay in a
+  local copy. `ThermalDilepton::accumulateCell` loops over pT outside φ.
+  Each moment still receives its terms in increasing φ order, the same
+  order as before. Saves about 4 µs.
+
+Result: 264 → 148 µs per QGP cell with dileptons. Against `d5800d5` that
+is 618 → 148 µs (4.2×). The standalone run above takes 21.8 s instead of
+78.8 s (3.6×).
+
+Checks against `d5800d5`, built separately:
+
+* the 1,481,400 rate values above are byte-identical;
+* all 119 standalone outputs are identical;
+* the raw spectrum sums after 300 random cells (a test driver reads the
+  private sums) are byte-identical, 33,120 doubles in total. The cells
+  cover LO and NLO dileptons, α_s 0.2 and 0.27, the QGP–hadron-gas blend
+  window, μ_B ≠ 0, viscous inputs and ηₛ shifts.
+
+What is left is mostly per-point arithmetic: four divisions (E/T, k/T, the
+interpolation fraction and the prefactor denominator), the `exp` and the
+division in `nB`, the square root of the momentum, and the corner
+products. Exact changes cannot remove them.
+
+### Not bit-identical, not done
+
+* **Bose factor.** In the current code, `nB` (`exp` plus its division)
+  costs about 33 µs of the 148 µs. The cell energy is E = u · p in the
+  lab frame, so exp(−E/T) factorizes into a term for each (rapidity,
+  mass, pT) and a term for each (φ, pT). That is about 816 exponentials
+  per cell instead of 12,672. It would save an estimated 12–14% and change
+  results by about 1e-15 relative. It needs the energy construction in
+  both drivers to hand the rate code the factors instead of E.
+* **Reciprocals for E/T, k/T and the denominator.** These change the last
+  bit and would save a few percent.
 
 ## Options not taken
 

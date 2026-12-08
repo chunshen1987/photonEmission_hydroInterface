@@ -56,6 +56,11 @@ class DileptonQGPNLO : public ThermalDilepton {
         int first, last;
     };
     InterpAxis makeAxis(double x, const std::vector<double> &table) const;
+    // makeAxis with the node search started from hint, the node of a
+    // nearby earlier point; hint < 0 searches the whole table. The node is
+    // the one getIdx returns. On return hint holds it.
+    InterpAxis makeAxisNear(
+        double x, const std::vector<double> &table, int &hint) const;
     // The table abscissae approx_rho interpolates at for given alpha_s and M/T.
     double alphaNode(double alphaS) const;
     double massNode(double alphaS, double MoverT) const;
@@ -72,12 +77,16 @@ class DileptonQGPNLO : public ThermalDilepton {
         const InterpAxis &mass) const;
     void interpCorners(
         const CornerRows &rows, const double kOverT, double &resRhoT,
-        double &resRhoL) const;
+        double &resRhoL, int &kHint) const;
     // approx_rho with the corner rows made by the caller from alphaNode,
     // |muB/T| and massNode.
     int approxRho(
         double EoverT, double koverT, double MoverT, double alphaS,
-        double muBoverT, const CornerRows &rows, double &rT, double &rL);
+        double muBoverT, const CornerRows &rows, double &rT, double &rL,
+        int &kHint);
+    // Whether approx_rho interpolates the table directly (no extrapolation)
+    // for this alpha_s and M/T.
+    bool interpolatesDirectly(double alphaS, double MoverT) const;
 
     const double OOFP = 0.0795774715459476678844418816863;  // 1/(4*pi)
     const int Nc = 3;

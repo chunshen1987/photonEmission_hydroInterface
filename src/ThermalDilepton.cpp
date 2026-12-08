@@ -182,20 +182,23 @@ void ThermalDilepton::accumulateCell(
         longitudinal_rate);
 
     // The rapidity bins are integrated, so every pair adds to the same bin.
+    // The azimuthal nodes of each (mass, pT) bin are added together.
+    std::vector<std::array<double, PolarizationCount>> yields(nphi);
     for (int im = 0; im < nMInv_; ++im) {
-        for (int j = 0; j < nphi; ++j) {
-            for (int ip = 0; ip < np; ++ip) {
-                std::array<double, PolarizationCount> yields {};
+        for (int ip = 0; ip < np; ++ip) {
+            for (int j = 0; j < nphi; ++j) {
+                yields[j] = {};
                 const std::size_t point = im * mass_stride + j * np + ip;
                 for (std::size_t s = 0; s < pairs.size(); ++s) {
                     const double weight = fraction * pairs.weight[s] * dy;
                     const auto index = point + s * block;
-                    yields[Unpolarized] += weight * total_rate[index];
-                    yields[Transverse] += weight * transverse_rate[index];
-                    yields[Longitudinal] += weight * longitudinal_rate[index];
+                    yields[j][Unpolarized] += weight * total_rate[index];
+                    yields[j][Transverse] += weight * transverse_rate[index];
+                    yields[j][Longitudinal] +=
+                        weight * longitudinal_rate[index];
                 }
-                azimuth.add(spectra_[slot], im * np + ip, j, yields);
             }
+            azimuth.addNodes(spectra_[slot], im * np + ip, yields.data());
         }
     }
 }

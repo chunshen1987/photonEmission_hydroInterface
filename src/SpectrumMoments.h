@@ -172,6 +172,28 @@ class AzimuthalQuadrature {
         }
     }
 
+    // add() for nodes 0, 1, ..., nodes - 1 of one bin, with yields[j] for
+    // node j. Each moment receives its terms in the same order as from
+    // successive add() calls, so the sums are identical, but it stays in a
+    // local copy while the nodes are added.
+    template <std::size_t Components>
+    void addNodes(
+        SpectrumMoments<Components> &spectrum, std::size_t bin,
+        const std::array<double, Components> *yields) const {
+        const int orders = spectrum.orders();
+        const int nodes = static_cast<int>(angles_.size());
+        for (int n = 0; n < orders; ++n) {
+            auto moment = spectrum.at(bin, n);
+            for (int j = 0; j < nodes; ++j) {
+                const auto &basis = moments_[j * orders + n];
+                for (std::size_t channel = 0; channel < Components; ++channel) {
+                    moment[channel].add(basis, yields[j][channel]);
+                }
+            }
+            spectrum.at(bin, n) = moment;
+        }
+    }
+
   private:
     std::vector<double> angles_;
     std::vector<double> weights_;

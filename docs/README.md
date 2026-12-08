@@ -2,8 +2,9 @@
 
 - [NLO dilepton table lookup](2026-12-08-nlo-dilepton-table-lookup.md) does
   the table searches that depend only on alpha_s, the cell or the mass once
-  and skips zero-weight interpolation corners, for 2.3x faster QGP dilepton
-  cells with bit-identical rates.
+  and skips zero-weight interpolation corners. A follow-up adds a k/T
+  search hint, picks the extrapolation branch per mass and accumulates by
+  bin: 4.2x faster QGP dilepton cells with bit-identical results.
 
 - [Rapidity cut](2026-12-05-rapidity-cut.md) adds `delta_y_max` to skip
   pairs far from a cell's flow rapidity and records accuracy and timing. It
