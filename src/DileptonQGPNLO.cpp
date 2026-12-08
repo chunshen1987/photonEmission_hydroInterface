@@ -470,8 +470,8 @@ void DileptonQGPNLO::getRateFromTable(
 }
 
 void DileptonQGPNLO::getRatesFromTable(
-    const vector<double> &Eq, const double T, const double muB,
-    vector<double> &eqrate_ptr, vector<double> &eqrateT_ptr,
+    const vector<double> &Eq, const vector<double> *boltzmann, const double T,
+    const double muB, vector<double> &eqrate_ptr, vector<double> &eqrateT_ptr,
     vector<double> &eqrateL_ptr) {
     // getRateFromTable for every point, with the table searches and factors
     // that depend only on alpha_s, the cell or the mass done once
@@ -523,7 +523,15 @@ void DileptonQGPNLO::getRatesFromTable(
                     E / T, k / T, MoverT, alpha_s, muBoverT, rows, rhoT_app,
                     rhoL_app, kHint);
             }
-            double prefac = prefactor * nB(E / T) * T * T / denominator;
+            // Bose factor nB(E/T) = e / (1 - e) with e = exp(-E/T)
+            double bose;
+            if (boltzmann) {
+                const double e = (*boltzmann)[i];
+                bose = e / (1. - e);
+            } else {
+                bose = nB(E / T);
+            }
+            double prefac = prefactor * bose * T * T / denominator;
             const double rateT = prefac * rhoT_app;
             const double rateL = prefac * rhoL_app;
             eqrate_ptr[i] = 2. * rateT + rateL;

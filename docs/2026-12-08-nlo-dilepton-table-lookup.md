@@ -157,17 +157,71 @@ interpolation fraction and the prefactor denominator), the `exp` and the
 division in `nB`, the square root of the momentum, and the corner
 products. Exact changes cannot remove them.
 
-### Not bit-identical, not done
+## Bose factor from factorized exponentials
 
-* **Bose factor.** In the current code, `nB` (`exp` plus its division)
-  costs about 33 µs of the 148 µs. The cell energy is E = u · p in the
-  lab frame, so exp(−E/T) factorizes into a term for each (rapidity,
-  mass, pT) and a term for each (φ, pT). That is about 816 exponentials
-  per cell instead of 12,672. It would save an estimated 12–14% and change
-  results by about 1e-15 relative. It needs the energy construction in
-  both drivers to hand the rate code the factors instead of E.
-* **Reciprocals for E/T, k/T and the denominator.** These change the last
-  bit and would save a few percent.
+This change is not bit-identical. In the 148 µs version, `nB(E/T)` (an
+`exp` and a division per point) costs about 33 µs per QGP cell.
+
+* **Factorization.** The rest-frame energy is E = u_μ p^μ. It splits into
+  a longitudinal part, u₀ m_T cosh(y − ηₛ) + u₃ m_T sinh(y − ηₛ), which
+  depends on (pair, mass, pT), and a transverse part,
+  u₁ pT cos φ + u₂ pT sin φ, which depends on (φ, pT). exp(−E/T) is then
+  the product of two factors.
+  `PhotonEmission::fillDileptonBoltzmann` builds the factors with
+  `nphi × np + pairs × nMInv × np` exponentials: 288 + 528 = 816 for the
+  defaults, instead of 12,672. It writes the products to
+  `CellWorkspace::dilepton_boltzmann`.
+* **Fallback.** If the longitudinal factor falls below 1e-290 or the
+  transverse factor exceeds 1e290, the point uses exp(−E/T) directly.
+  Such points have very large flow or very small T.
+* **Interface.**
+  * A channel asks for the factors with
+    `ThermalDilepton::usesBoltzmannFactors()`. Only `DileptonQGPNLO`
+    does, so LO dileptons compute none.
+  * The factors reach the rate through new optional `boltzmann` arguments
+    of `accumulateCell`, `getEmissionRate` and `getRatesFromTable`.
+  * The NLO block loop uses e/(1 − e) with e from the factor.
+  * Without factors, for example through the per-point entry points, the
+    rates stay bit-identical to before.
+  * The energies passed to the table lookup are unchanged.
+* **Both drivers.** The boost-invariant driver and `addMusicCell` record
+  the cell's flow and the ηₛ of each pair's node in the workspace before
+  the shared `accumulateCell` builds the factors. The 3D driver goes
+  through `addMusicCell`.
+
+### Accuracy
+
+* **Raw spectrum sums** after the 300 random cells above:
+  * photons and LO dileptons are unchanged bit for bit;
+  * NLO dilepton moments differ from `d5800d5` by at most 9.3e-16 of the
+    yield of the same (mass, pT) bin and polarization.
+* **Large flow.** With uˣ, uʸ in [−20, 20] and uᶻ in [−15, 15] at
+  T = 0.165–0.185 GeV, the difference is at most 8.3e-14 of the bin
+  yield. That is the conditioning of E itself: E sums terms of
+  opposite sign that are much larger than E, so the direct exp(−E/T)
+  already carries a rounding error of order ε (|E_∥| + |E_⊥|)/T.
+* **Fallback range.** With uˣ, uʸ in [−75, 75], where the transverse
+  factor alone would overflow, the results are finite and within 3.5e-14
+  of the bin yield.
+* **Standalone run.** All 119 output files are still identical to
+  `d5800d5` at their printed precision.
+
+### Timing
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| `addMusicCell`, T = 0.3 GeV, photons + NLO dileptons, 1 thread | 148 µs | 125 µs |
+| Standalone run above, 4 threads | 21.8 s | 19.3 s |
+
+Against `d5800d5` a QGP cell with dileptons is now 4.9× faster (618 →
+125 µs), and the standalone run 4.1× (78.8 → 19.3 s).
+
+### Not done
+
+* **Reciprocals for E/T, k/T and the denominator.** These would change
+  the last bit and save a few percent.
+* **Folding the division in e/(1 − e) into the prefactor.** This would
+  save one division per point but change the rounding again.
 
 ## Options not taken
 

@@ -61,6 +61,13 @@ class PhotonEmission {
         std::vector<double> hadron_bulk;
         std::vector<double> qgp_bulk;
         std::vector<double> dilepton_energy;
+        // exp(-E/T) for the dilepton grid, for channels that use it, and
+        // what fillDileptonBoltzmann needs to build it: the cell's flow
+        // u_mu and the spacetime rapidity of each pair's eta node.
+        std::vector<double> dilepton_boltzmann;
+        std::vector<double> boltzmann_longitudinal, boltzmann_transverse;
+        double flow_u_mu_low[4];
+        const double *eta_nodes;
         CellRateBuffer rates;
     };
     // One workspace per OpenMP thread. Each thread also accumulates into
@@ -73,6 +80,11 @@ class PhotonEmission {
         std::size_t dilepton_pairs) const;
     int threadSlot() const;
     void mergeThreadResults();
+    // Fill workspace.dilepton_boltzmann for the energies in
+    // workspace.dilepton_energy at the given temperature.
+    void fillDileptonBoltzmann(
+        CellWorkspace &workspace, const RapidityPairs &dilepton_pairs,
+        double temperature) const;
 
     std::vector<ThermalPhoton *> qgp_channels, hadron_channels,
         individual_hadrons;

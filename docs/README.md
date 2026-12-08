@@ -4,7 +4,9 @@
   the table searches that depend only on alpha_s, the cell or the mass once
   and skips zero-weight interpolation corners. A follow-up adds a k/T
   search hint, picks the extrapolation branch per mass and accumulates by
-  bin: 4.2x faster QGP dilepton cells with bit-identical results.
+  bin: 4.2x faster QGP dilepton cells with bit-identical results. The
+  NLO Bose factor then comes from factorized exponentials (4.9x in all,
+  differences at round-off level).
 
 - [Rapidity cut](2026-12-05-rapidity-cut.md) adds `delta_y_max` to skip
   pairs far from a cell's flow rapidity and records accuracy and timing. It

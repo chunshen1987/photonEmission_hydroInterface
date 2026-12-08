@@ -42,10 +42,15 @@ class DileptonQGPNLO : public ThermalDilepton {
 
   protected:
     void getRatesFromTable(
-        const std::vector<double> &Eq, const double T, const double muB,
-        std::vector<double> &eqrate_ptr, std::vector<double> &eqrateT_ptr,
+        const std::vector<double> &Eq, const std::vector<double> *boltzmann,
+        const double T, const double muB, std::vector<double> &eqrate_ptr,
+        std::vector<double> &eqrateT_ptr,
         std::vector<double> &eqrateL_ptr) override;
 
+  public:
+    bool usesBoltzmannFactors() const override { return true; }
+
+  protected:
   private:
     // Linear interpolation along one table axis: the lower node, and the
     // corner factors (1 - n) - fraction for n = 0, 1. Corners in [first, last)

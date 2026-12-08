@@ -108,6 +108,60 @@ void PhotonEmission::resizeWorkspace(
     workspace.hadron_bulk.resize(photon_length);
     workspace.qgp_bulk.resize(photon_length);
     workspace.dilepton_energy.resize(dilepton_length);
+    workspace.dilepton_boltzmann.resize(dilepton_length);
+    workspace.boltzmann_longitudinal.resize(np);
+    workspace.boltzmann_transverse.resize(static_cast<std::size_t>(nphi) * np);
+}
+
+void PhotonEmission::fillDileptonBoltzmann(
+    CellWorkspace &workspace, const RapidityPairs &dilepton_pairs,
+    double temperature) const {
+    // The rest-frame energy E = u_mu p^mu splits into a longitudinal part
+    // that depends on the pair, mass and pT and a transverse part that
+    // depends on phi and pT, so exp(-E/T) is a product of two factors.
+    // That takes nphi np + pairs nMInv np exponentials instead of one per
+    // point. The product differs from exp(-E/T) in the last few bits. When
+    // a factor could leave the normal range, the direct form is used.
+    const double *u = workspace.flow_u_mu_low;
+    std::vector<double> &transverse = workspace.boltzmann_transverse;
+    std::vector<double> &longitudinal = workspace.boltzmann_longitudinal;
+    for (int m = 0; m < nphi; m++) {
+        for (int l = 0; l < np; l++) {
+            const double energy = u[1] * music_pt[l] * music_cos_phi[m]
+                                  + u[2] * music_pt[l] * music_sin_phi[m];
+            transverse[m * np + l] = std::exp(-energy / temperature);
+        }
+    }
+    constexpr double smallest = 1e-290;
+    constexpr double largest = 1e290;
+    const std::vector<double> &energies = workspace.dilepton_energy;
+    std::vector<double> &boltzmann = workspace.dilepton_boltzmann;
+    std::size_t index = 0;
+    for (std::size_t s = 0; s < dilepton_pairs.size(); s++) {
+        const double y = music_dilepton_y[dilepton_pairs.bin[s]]
+                         - workspace.eta_nodes[dilepton_pairs.node[s]];
+        const double cosh_y = std::cosh(y);
+        const double sinh_y = std::sinh(y);
+        for (int im = 0; im < nMInv_; im++) {
+            for (int l = 0; l < np; l++) {
+                const double mT = std::sqrt(
+                    music_pt[l] * music_pt[l]
+                    + music_mass[im] * music_mass[im]);
+                const double energy = u[0] * mT * cosh_y + u[3] * mT * sinh_y;
+                longitudinal[l] = std::exp(-energy / temperature);
+            }
+            for (int m = 0; m < nphi; m++) {
+                for (int l = 0; l < np; l++, index++) {
+                    const double a = longitudinal[l];
+                    const double b = transverse[m * np + l];
+                    boltzmann[index] =
+                        (a >= smallest && b <= largest)
+                            ? a * b
+                            : std::exp(-energies[index] / temperature);
+                }
+            }
+        }
+    }
 }
 
 int PhotonEmission::threadSlot() const {
@@ -475,6 +529,9 @@ void PhotonEmission::calPhotonemission(
             double flow_u_mu_low[4];
             getTransverseflow_u_mu_low(
                 flow_u_mu_low, vx_local, vy_local, vz_local);
+            std::copy(
+                flow_u_mu_low, flow_u_mu_low + 4, workspace.flow_u_mu_low);
+            workspace.eta_nodes = eta.data();
 
             double p_lab_local[4], p_lab_lowmu[4];
             int idx_Tb = 0;
@@ -808,6 +865,9 @@ void PhotonEmission::accumulateMusicCell(
     flow_u_mu_low[1] = -ux;
     flow_u_mu_low[2] = -uy;
     flow_u_mu_low[3] = -uz;
+    std::copy(flow_u_mu_low, flow_u_mu_low + 4, workspace.flow_u_mu_low);
+    // every pair of a streamed cell uses eta node 0 at rapidity_shift
+    workspace.eta_nodes = &rapidity_shift;
 
     double prefactor_pimunu = 1. / 2.;
 
@@ -906,9 +966,14 @@ void PhotonEmission::accumulateCell(
                 workspace.rates, slot);
         }
         if (dilepton_ && dilepton_pairs.size() > 0) {
+            const std::vector<double> *boltzmann = nullptr;
+            if (dilepton_->usesBoltzmannFactors()) {
+                fillDileptonBoltzmann(workspace, dilepton_pairs, temperature);
+                boltzmann = &workspace.dilepton_boltzmann;
+            }
             dilepton_->accumulateCell(
                 workspace.dilepton_energy, temperature, muB, dilepton_pairs,
-                qgp_fraction, workspace.rates, slot);
+                qgp_fraction, workspace.rates, slot, boltzmann);
         }
     }
     const double hadron_fraction = 1. - qgp_fraction;

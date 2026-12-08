@@ -56,10 +56,11 @@ class ThermalDilepton {
     // MInv_[(i / (np * nphi)) % nMInv_]. The default calls getRateFromTable
     // for each point. A channel can override it to do the work that depends
     // only on the cell or on the mass once.
+    // boltzmann, if given, holds exp(-Eq[i]/T) for every point.
     virtual void getRatesFromTable(
-        const std::vector<double> &Eq, const double T, const double muB,
-        std::vector<double> &eqrate_ptr, std::vector<double> &eqrateT_ptr,
-        std::vector<double> &eqrateL_ptr);
+        const std::vector<double> &Eq, const std::vector<double> *boltzmann,
+        const double T, const double muB, std::vector<double> &eqrate_ptr,
+        std::vector<double> &eqrateT_ptr, std::vector<double> &eqrateL_ptr);
 
     const std::vector<double> &getMassGrid() const { return MInv_; }
     int getPointsPerMass() const { return np * nphi; }
@@ -111,14 +112,20 @@ class ThermalDilepton {
 
     // void checkAnalyticRates();
 
+    // Whether the rates use exp(-E/T) supplied by the caller (the boltzmann
+    // argument below) when it is given.
+    virtual bool usesBoltzmannFactors() const { return false; }
+
+    // boltzmann, if not null, holds exp(-Eq[i]/T) for every point.
     void getEmissionRate(
         std::vector<double> &Eq, const double T, const double muB,
         std::vector<double> &eqrate_ptr, std::vector<double> &eqrateT_ptr,
-        std::vector<double> &eqrateL_ptr);
+        std::vector<double> &eqrateL_ptr,
+        const std::vector<double> *boltzmann = nullptr);
     void accumulateCell(
         std::vector<double> &energy, double temperature, double muB,
         const RapidityPairs &pairs, double fraction, CellRateBuffer &rates,
-        int slot = 0);
+        int slot = 0, const std::vector<double> *boltzmann = nullptr);
     // Give each of n threads its own accumulator. Call before accumulating.
     void setThreadCount(int n);
     // Add slots 1, 2, ... into slot 0 in that order and clear them.

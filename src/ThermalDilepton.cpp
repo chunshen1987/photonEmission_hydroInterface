@@ -122,7 +122,7 @@ bool ThermalDilepton::rho_LO_small_k(
 void ThermalDilepton::getEmissionRate(
     vector<double> &Eq, const double T, const double muB,
     vector<double> &eqrate_ptr, vector<double> &eqrateT_ptr,
-    vector<double> &eqrateL_ptr) {
+    vector<double> &eqrateL_ptr, const vector<double> *boltzmann) {
     // Each rapidity pair holds a block of [mass][phi][pT] points.
     int npoints = np * nphi;
     if (!bRateTable_) {
@@ -138,14 +138,15 @@ void ThermalDilepton::getEmissionRate(
         }
         NetBaryonCorrection(T, muB, Eq, eqrate_ptr);
     } else {
-        getRatesFromTable(Eq, T, muB, eqrate_ptr, eqrateT_ptr, eqrateL_ptr);
+        getRatesFromTable(
+            Eq, boltzmann, T, muB, eqrate_ptr, eqrateT_ptr, eqrateL_ptr);
     }
 }
 
 void ThermalDilepton::getRatesFromTable(
-    const vector<double> &Eq, const double T, const double muB,
-    vector<double> &eqrate_ptr, vector<double> &eqrateT_ptr,
-    vector<double> &eqrateL_ptr) {
+    const vector<double> &Eq, const vector<double> * /*boltzmann*/,
+    const double T, const double muB, vector<double> &eqrate_ptr,
+    vector<double> &eqrateT_ptr, vector<double> &eqrateL_ptr) {
     const int npoints = np * nphi;
     for (unsigned int i = 0; i < Eq.size(); i++) {
         int iM = static_cast<int>(i / npoints) % nMInv_;
@@ -163,7 +164,7 @@ void ThermalDilepton::getRatesFromTable(
 void ThermalDilepton::accumulateCell(
     vector<double> &energy, double temperature, double muB,
     const RapidityPairs &pairs, double fraction, CellRateBuffer &rates,
-    int slot) {
+    int slot, const vector<double> *boltzmann) {
     const auto mass_stride = static_cast<std::size_t>(nphi) * np;
     const auto block = mass_stride * nMInv_;
     if (energy.size() != pairs.size() * block) {
@@ -179,7 +180,7 @@ void ThermalDilepton::accumulateCell(
     longitudinal_rate.resize(energy.size());
     getEmissionRate(
         energy, temperature, muB, total_rate, transverse_rate,
-        longitudinal_rate);
+        longitudinal_rate, boltzmann);
 
     // The rapidity bins are integrated, so every pair adds to the same bin.
     // The azimuthal nodes of each (mass, pT) bin are added together.
